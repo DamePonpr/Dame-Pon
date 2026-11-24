@@ -1,16 +1,15 @@
 import { createClient } from '@supabase/supabase-js';
+import { resolveStagingRemoteTestConfig } from '../../../scripts/staging-remote-test-guard.mjs';
 
-const requiredEnvironment = [
-  'EXPO_PUBLIC_SUPABASE_URL',
-  'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
-  'SUPABASE_RLS_PASSENGER_EMAIL',
-  'SUPABASE_RLS_PASSENGER_PASSWORD',
-  'SUPABASE_RLS_DRIVER_EMAIL',
-  'SUPABASE_RLS_DRIVER_PASSWORD',
-];
-
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const supabasePublishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const stagingConfig = resolveStagingRemoteTestConfig();
+const {
+  supabaseUrl,
+  publishableKey: supabasePublishableKey,
+  passengerEmail,
+  passengerPassword,
+  driverEmail,
+  driverPassword,
+} = stagingConfig;
 const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const created = { tripId: null };
 let driverIdentity = null;
@@ -91,27 +90,19 @@ async function signIn(label, email, password) {
 }
 
 async function run() {
-  const missingEnvironment = requiredEnvironment.filter((name) => !process.env[name]);
-  if (missingEnvironment.length) {
-    fail(
-      'authentication',
-      'configuración',
-      `Faltan variables para las dos identidades de prueba: ${missingEnvironment.join(', ')}.`,
-    );
-  }
-  if (process.env.SUPABASE_RLS_PASSENGER_EMAIL === process.env.SUPABASE_RLS_DRIVER_EMAIL) {
+  if (passengerEmail === driverEmail) {
     fail('authentication', 'configuración', 'Pasajero y conductor deben usar identidades distintas.');
   }
 
   const passenger = await signIn(
     'pasajero',
-    process.env.SUPABASE_RLS_PASSENGER_EMAIL,
-    process.env.SUPABASE_RLS_PASSENGER_PASSWORD,
+    passengerEmail,
+    passengerPassword,
   );
   const driver = await signIn(
     'conductor',
-    process.env.SUPABASE_RLS_DRIVER_EMAIL,
-    process.env.SUPABASE_RLS_DRIVER_PASSWORD,
+    driverEmail,
+    driverPassword,
   );
 
   if (passenger.user.id === driver.user.id) {

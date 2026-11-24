@@ -1,16 +1,15 @@
 import { createClient } from '@supabase/supabase-js';
+import { resolveStagingRemoteTestConfig } from '../../../scripts/staging-remote-test-guard.mjs';
 
-const requiredEnvironment = [
-  'EXPO_PUBLIC_SUPABASE_URL',
-  'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
-  'SUPABASE_RLS_PASSENGER_EMAIL',
-  'SUPABASE_RLS_PASSENGER_PASSWORD',
-  'SUPABASE_RLS_DRIVER_EMAIL',
-  'SUPABASE_RLS_DRIVER_PASSWORD',
-];
-
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const supabasePublishableKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const stagingConfig = resolveStagingRemoteTestConfig();
+const {
+  supabaseUrl,
+  publishableKey: supabasePublishableKey,
+  passengerEmail,
+  passengerPassword,
+  driverEmail,
+  driverPassword,
+} = stagingConfig;
 const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const timeoutMs = 12_000;
 const offlineAssertionMs = 1_000;
@@ -232,15 +231,13 @@ function interruptRealtimeConnection(clientInstance) {
 }
 
 async function run() {
-  const missing = requiredEnvironment.filter((name) => !process.env[name]);
-  if (missing.length) fail('configuración', `faltan variables: ${missing.join(', ')}`);
-  if (process.env.SUPABASE_RLS_PASSENGER_EMAIL === process.env.SUPABASE_RLS_DRIVER_EMAIL) {
+  if (passengerEmail === driverEmail) {
     fail('configuración', 'pasajero y conductor deben usar cuentas distintas.');
   }
 
   const [passenger, driver] = await Promise.all([
-    signIn('pasajero', process.env.SUPABASE_RLS_PASSENGER_EMAIL, process.env.SUPABASE_RLS_PASSENGER_PASSWORD),
-    signIn('conductor', process.env.SUPABASE_RLS_DRIVER_EMAIL, process.env.SUPABASE_RLS_DRIVER_PASSWORD),
+    signIn('pasajero', passengerEmail, passengerPassword),
+    signIn('conductor', driverEmail, driverPassword),
   ]);
   if (passenger.user.id === driver.user.id) fail('sesiones separadas', 'ambas cuentas devolvieron el mismo usuario.');
   console.log('[OK] pasajero y conductor: sesiones autenticadas separadas');
