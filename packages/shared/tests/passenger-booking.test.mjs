@@ -81,19 +81,52 @@ test('no se confirma sin categoría disponible y verificada por el servicio', ()
     origin: A, destination: B, route, selectedOption: null,
     quoteRequired: false, quote: null, now: 2_000,
   };
+  const verifiedOption = {
+    id: 'sedan', vehicleType: 'sedan', minimumSeatCapacity: 4, maximumSeatCapacity: 4,
+    availableVehicleCount: 1, checkedAt: new Date(1_000).toISOString(),
+    enabled: true, availabilityVerified: true,
+  };
   assert.equal(exports.canConfirmPassengerBooking(base), false);
   assert.equal(exports.canConfirmPassengerBooking({
-    ...base, selectedOption: { id: 'sedan', enabled: false, availabilityVerified: false },
+    ...base, selectedOption: {
+      id: 'sedan', vehicleType: 'sedan', minimumSeatCapacity: 4, maximumSeatCapacity: 4,
+      availableVehicleCount: 0, checkedAt: new Date(1_000).toISOString(),
+      enabled: false, availabilityVerified: false,
+    },
   }), false);
   assert.equal(exports.canConfirmPassengerBooking({
-    ...base, selectedOption: { id: 'sedan', enabled: true, availabilityVerified: true },
+    ...base, selectedOption: verifiedOption,
   }), true);
+  assert.equal(exports.canAdvancePassengerBooking('rides', {
+    ...base, selectedOption: verifiedOption,
+  }), true);
+  assert.equal(exports.hasCurrentRideAvailability({
+    id: 'sedan', vehicleType: 'sedan', minimumSeatCapacity: 4, maximumSeatCapacity: 4,
+    availableVehicleCount: 1, checkedAt: new Date(1_000).toISOString(),
+    enabled: true, availabilityVerified: true,
+  }, 31_001), false);
+  assert.equal(exports.canAdvancePassengerBooking('rides', base), false);
+});
+
+test('la app pasajero dibuja categorías solo desde disponibilidad del servidor y nunca inventa ETA', () => {
+  const screen = passengerApp('artifacts/dame-pon-pasajero/components/PassengerBookingScreen.tsx');
+  const availability = passengerApp('packages/shared/src/hooks/useRideAvailability.ts');
+  assert.match(screen, /useRideAvailability/);
+  assert.match(screen, /availability\.categories\.map/);
+  assert.match(screen, /availableOptions\.map/);
+  assert.match(availability, /no hay ETA de recogida/);
+  assert.match(screen, /no es el tiempo de llegada de un conductor/);
+  assert.doesNotMatch(screen, /const (?:categories|rideOptions)\s*=\s*\[\s*\{\s*id:\s*['"]sedan/);
 });
 
 test('cotización obligatoria bloquea precio viejo o ausente al confirmar', () => {
   const base = {
     origin: A, destination: B, route,
-    selectedOption: { id: 'sedan', enabled: true, availabilityVerified: true },
+    selectedOption: {
+      id: 'sedan', vehicleType: 'sedan', minimumSeatCapacity: 4, maximumSeatCapacity: 4,
+      availableVehicleCount: 1, checkedAt: new Date(1_000).toISOString(),
+      enabled: true, availabilityVerified: true,
+    },
     quoteRequired: true, quote: null, now: 2_000,
   };
   assert.equal(exports.canConfirmPassengerBooking(base), false);
@@ -163,5 +196,20 @@ test('el registro del conductor y Pueblo activo se conservan en su app separada'
   assert.match(driverRegistration, /role = "conductor"/);
   assert.match(driverHome, /Pueblo activo/);
   assert.match(driverHome, /changeActiveMunicipality/);
+});
+
+test('las tres coberturas están solo en conductor y la UI no las activa sin backend/geografía', () => {
+  const passenger = [
+    'artifacts/dame-pon-pasajero/components/PassengerBookingScreen.tsx',
+    'artifacts/dame-pon-pasajero/components/PassengerBookingExperience.tsx',
+    'artifacts/dame-pon-pasajero/components/PassengerHome.tsx',
+  ].map(passengerApp).join('\n');
+  const driver = passengerApp('artifacts/dame-pon-conductor/components/DriverHome.tsx');
+  assert.doesNotMatch(passenger, /Municipios limítrofes|Toda la isla de Puerto Rico|Solo mi municipio/);
+  assert.match(driver, /Solo mi municipio/);
+  assert.match(driver, /Municipios limítrofes/);
+  assert.match(driver, /Toda la isla de Puerto Rico/);
+  assert.match(driver, /home\.serviceCoverage\?\.canChange === true/);
+  assert.match(driver, /Pueblo activo/);
 });
 

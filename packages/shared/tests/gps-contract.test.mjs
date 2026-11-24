@@ -94,12 +94,12 @@ function edge({targets=[],rpcError=null,caller='passenger',status='requested'}={
     body:JSON.stringify({action:'new_trip',tripId:'trip'}),
   }))};
 }
-test('edge real no avisa a clientes legacy/sin targets frescos, aunque continúen online',async()=>{
+test('edge real obtiene solo destinos elegibles por la RPC de despacho segura',async()=>{
   const e = edge();
   const response = await e.invoke();
   assert.equal(response.status,200);
   assert.deepEqual(await response.json(),{delivered:0});
-  assert.deepEqual(e.calls,['get_fresh_driver_push_targets']);
+  assert.deepEqual(e.calls,['get_dispatch_push_targets']);
   assert.equal(e.sent.length,0);
 });
 test('edge real falla cerrado si falta la RPC; nunca notifica usando coordenadas antiguas',async()=>{

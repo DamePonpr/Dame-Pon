@@ -11,6 +11,30 @@ import {
 
 export type TripStatus = 'requested' | 'offered' | 'accepted' | 'arrived' | 'in_progress' | 'completed' | 'cancelled';
 export type DriverStatus = 'pendiente' | 'aprobado' | 'suspendido';
+export type VehicleType = 'sedan' | 'suv' | 'van' | 'wagon' | 'wheelchair_accessible';
+export type DriverServiceCoverageMode = 'municipality' | 'neighbors' | 'island';
+
+export interface RideCategoryAvailability {
+  vehicleType: VehicleType;
+  minimumSeatCapacity: number;
+  maximumSeatCapacity: number;
+  availableVehicleCount: number;
+}
+
+export interface RideAvailability {
+  status: 'available' | 'unavailable' | 'dispatch_disabled' | 'geography_unavailable' | 'municipality_unverified';
+  categories: RideCategoryAvailability[];
+  checkedAt: string | null;
+}
+
+export interface DriverServiceCoverage {
+  coverageMode: DriverServiceCoverageMode | null;
+  activeMunicipality: string | null;
+  enforcementEnabled: boolean;
+  geographyReady: boolean;
+  neighborsReady: boolean;
+  canChange: boolean;
+}
 
 export const PASSENGER_ACTIVE_TRIP_STATUSES = [
   'requested',
@@ -58,6 +82,7 @@ export interface Trip {
   cancel_reason?: string | null;
   payment_status?: string | null;
   passenger_pin?: string | null;
+  requested_vehicle_type?: VehicleType | null;
 }
 
 export interface TripHistoryItem {
@@ -123,7 +148,7 @@ export interface TripParticipantDetails {
 interface ServiceResult<T> {
   data: T | null;
   error: string | null;
-  errorCode?: 'quote_expired';
+  errorCode?: 'quote_expired' | 'request_committed_read_failed';
 }
 
 interface SupabaseErrorLike {
@@ -162,12 +187,16 @@ type RideAction =
   | 'load-municipalities'
   | 'set-driver-base'
   | 'set-driver-active'
-  | 'load-participant-details';
+  | 'load-participant-details'
+  | 'load-ride-availability'
+  | 'load-driver-coverage'
+  | 'set-driver-coverage';
 
 const DRIVER_COLUMNS = 'id,status,is_online,current_lat,current_lng,updated_at,municipio_base,municipio_activo,municipios_activos';
 const VEHICLE_COLUMNS = 'id,driver_id,make,model,year,color,plate';
 const TRIP_COLUMNS = 'id,status,passenger_id,driver_id,pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,fare_estimate,fare_final,distance_km,requested_at,accepted_at,started_at,completed_at,municipio,allow_cross_municipio,municipio_origen,municipio_destino,arrived_at,cancelled_at,cancelled_by,cancel_reason,payment_status';
 const PASSENGER_TRIP_COLUMNS = `${TRIP_COLUMNS},passenger_pin`;
+const OPEN_TRIP_COLUMNS = `${TRIP_COLUMNS},requested_vehicle_type`;
 
 const TRIP_RECONCILIATION_INTERVAL_MS = 3_000;
 const actionFallbacks: Record<RideAction, string> = {
@@ -190,6 +219,9 @@ const actionFallbacks: Record<RideAction, string> = {
   'set-driver-base': 'No pudimos guardar tu municipio base.',
   'set-driver-active': 'No pudimos cambiar tu municipio activo.',
   'load-participant-details': 'No pudimos cargar los datos visibles de los participantes.',
+  'load-ride-availability': 'No pudimos comprobar las categorías disponibles para esta ruta.',
+  'load-driver-coverage': 'No pudimos cargar tu configuración de cobertura.',
+  'set-driver-coverage': 'No pudimos guardar tu ámbito de servicio.',
 };
 
 function logServiceError(action: RideAction, error: SupabaseErrorLike) {
@@ -268,6 +300,90 @@ function serviceError<T>(action: RideAction, error: SupabaseErrorLike): ServiceR
     data: null,
     error: `${toUserMessage(error, action)}\n\nDiagnóstico real de Supabase:\n${supabaseDiagnostic(error)}`,
   };
+}
+
+const VEHICLE_TYPES: readonly VehicleType[] = [
+  'sedan', 'suv', 'van', 'wagon', 'wheelchair_accessible',
+];
+const COVERAGE_MODES: readonly DriverServiceCoverageMode[] = [
+  'municipality', 'neighbors', 'island',
+];
+
+export async function getAvailableRideCategories(
+  pickup: { latitude: number; longitude: number },
+  destination: { latitude: number; longitude: number },
+): Promise<ServiceResult<RideAvailability>> {
+  const result = await supabase.rpc('get_available_ride_categories', {
+    p_pickup_lat: pickup.latitude,
+    p_pickup_lng: pickup.longitude,
+    p_dropoff_lat: destination.latitude,
+    p_dropoff_lng: destination.longitude,
+  });
+  if (result.error) return serviceError('load-ride-availability', result.error);
+
+  const rows = Array.isArray(result.data) ? result.data : [];
+  const statuses = new Set<RideAvailability['status']>([
+    'available', 'unavailable', 'dispatch_disabled', 'geography_unavailable', 'municipality_unverified',
+  ]);
+  const status = rows[0]?.availability_status;
+  if (!statuses.has(status)) {
+    return { data: null, error: 'La respuesta de disponibilidad no tiene un estado reconocido.' };
+  }
+  const categories = rows.flatMap((row): RideCategoryAvailability[] => {
+    if (row.availability_status !== 'available'
+      || !VEHICLE_TYPES.includes(row.vehicle_type as VehicleType)
+      || !Number.isSafeInteger(Number(row.minimum_seat_capacity))
+      || !Number.isSafeInteger(Number(row.maximum_seat_capacity))
+      || !Number.isSafeInteger(Number(row.available_vehicle_count))
+      || Number(row.minimum_seat_capacity) < 1
+      || Number(row.maximum_seat_capacity) < Number(row.minimum_seat_capacity)
+      || Number(row.available_vehicle_count) < 1) return [];
+    return [{
+      vehicleType: row.vehicle_type as VehicleType,
+      minimumSeatCapacity: Number(row.minimum_seat_capacity),
+      maximumSeatCapacity: Number(row.maximum_seat_capacity),
+      availableVehicleCount: Number(row.available_vehicle_count),
+    }];
+  });
+  return {
+    data: {
+      status: status === 'available' && categories.length === 0 ? 'unavailable' : status,
+      categories,
+      checkedAt: typeof rows[0]?.checked_at === 'string' ? rows[0].checked_at : null,
+    },
+    error: null,
+  };
+}
+
+export async function getDriverServiceCoverage(): Promise<ServiceResult<DriverServiceCoverage>> {
+  const result = await supabase.rpc('get_driver_service_coverage');
+  if (result.error) return serviceError('load-driver-coverage', result.error);
+  const row = Array.isArray(result.data) ? result.data[0] : null;
+  if (!row || (row.coverage_mode !== null && !COVERAGE_MODES.includes(row.coverage_mode))) {
+    return { data: null, error: 'No pudimos validar tu configuración de cobertura.' };
+  }
+  return {
+    data: {
+      coverageMode: row.coverage_mode as DriverServiceCoverageMode | null,
+      activeMunicipality: typeof row.active_municipality === 'string' ? row.active_municipality : null,
+      enforcementEnabled: row.enforcement_enabled === true,
+      geographyReady: row.geography_ready === true,
+      neighborsReady: row.neighbors_ready === true,
+      canChange: row.can_change === true,
+    },
+    error: null,
+  };
+}
+
+export async function setDriverServiceCoverage(
+  mode: DriverServiceCoverageMode,
+): Promise<ServiceResult<DriverServiceCoverageMode>> {
+  const result = await supabase.rpc('set_driver_service_coverage', { p_mode: mode });
+  if (result.error) return serviceError('set-driver-coverage', result.error);
+  if (!COVERAGE_MODES.includes(result.data as DriverServiceCoverageMode)) {
+    return { data: null, error: 'El servidor devolvió un ámbito no reconocido.' };
+  }
+  return { data: result.data as DriverServiceCoverageMode, error: null };
 }
 
 export async function getDriverSetup(userId: string): Promise<ServiceResult<DriverSetup>> {
@@ -579,14 +695,25 @@ export async function requestTrip(
     longitude: number;
   },
   quote?: FareQuote|null,
+  options?: {
+    vehicleType?: VehicleType;
+    idempotencyKey?: string;
+  },
 ): Promise<ServiceResult<Trip>> {
   if(quotesRequired()) {
     if(!destination||!quote||!quoteMatches(quote,pickup,{...destination,address:dropoffAddress.trim()}))
       return {data:null,error:'Cotización no disponible. Confirma una cotización válida del servidor.'};
+    if (options?.vehicleType && quote.vehicleType !== options.vehicleType) {
+      return {data:null,error:'La cotización no corresponde a la categoría seleccionada.'};
+    }
     try {
       const confirmation=await quoteApi('/quotes/confirm',{quoteId:quote.id,idempotencyKey:quote.id});
       const stored=await supabase.from('passenger_trips').select(PASSENGER_TRIP_COLUMNS).eq('id',confirmation.tripId).single();
-      if(stored.error) return serviceError('request-trip',stored.error);
+      if(stored.error) return {
+        data:null,
+        error:`${toUserMessage(stored.error,'request-trip')}\n\nLa confirmación ya se guardó; no vuelvas a enviarla hasta revisar Viajes.`,
+        errorCode:'request_committed_read_failed',
+      };
       return {data:stored.data as Trip,error:null};
     } catch(error) {return {data:null,error:error instanceof Error?error.message:'Cotización no disponible.',
       ...(error&&typeof error==='object'&&'code' in error&&error.code==='quote_expired'?{errorCode:'quote_expired' as const}:{})};}
@@ -596,6 +723,45 @@ export async function requestTrip(
       data: null,
       error: 'Necesitamos una ubicación válida antes de solicitar el viaje.',
     };
+  }
+
+  if (options?.vehicleType) {
+    if (!destination
+      || !VEHICLE_TYPES.includes(options.vehicleType)
+      || !options.idempotencyKey
+      || options.idempotencyKey.length < 20
+      || options.idempotencyKey.length > 128) {
+      return { data: null, error: 'La categoría o la clave de confirmación no es válida.' };
+    }
+    const dispatchResult = await supabase.rpc('request_trip_with_availability', {
+      p_request_key: options.idempotencyKey,
+      p_pickup_address: pickup.address.trim(),
+      p_pickup_lat: pickup.latitude,
+      p_pickup_lng: pickup.longitude,
+      p_dropoff_address: dropoffAddress.trim(),
+      p_dropoff_lat: destination.latitude,
+      p_dropoff_lng: destination.longitude,
+      p_vehicle_type: options.vehicleType,
+    });
+    if (dispatchResult.error) return serviceError('request-trip', dispatchResult.error);
+    const tripId = typeof dispatchResult.data === 'string'
+      ? dispatchResult.data
+      : null;
+    if (!tripId) {
+      return { data: null, error: 'El servidor no confirmó el identificador del viaje.' };
+    }
+    const stored = await supabase.from('passenger_trips')
+      .select(PASSENGER_TRIP_COLUMNS)
+      .eq('id', tripId)
+      .single();
+    if (stored.error) {
+      return {
+        data: null,
+        error: `${toUserMessage(stored.error, 'request-trip')}\n\nLa confirmación ya se guardó; no vuelvas a enviarla hasta revisar Viajes.`,
+        errorCode: 'request_committed_read_failed',
+      };
+    }
+    return { data: stored.data as Trip, error: null };
   }
 
   const result = await supabase
@@ -760,10 +926,23 @@ async function getUnratedCompletedTrip(
 export async function getOpenTrips(): Promise<ServiceResult<Trip[]>> {
   const result = await supabase
     .from('trips')
-    .select(TRIP_COLUMNS)
+    .select(OPEN_TRIP_COLUMNS)
     .in('status', ['requested', 'offered'] satisfies TripStatus[])
     .order('requested_at', { ascending: false });
 
+  if (result.error && (
+    result.error.code === '42703'
+    || result.error.code === 'PGRST204'
+    || result.error.message?.toLowerCase().includes('requested_vehicle_type')
+  )) {
+    const legacyResult = await supabase
+      .from('trips')
+      .select(TRIP_COLUMNS)
+      .in('status', ['requested', 'offered'] satisfies TripStatus[])
+      .order('requested_at', { ascending: false });
+    if (legacyResult.error) return serviceError('load-open-trips', legacyResult.error);
+    return { data: (legacyResult.data as Trip[]) ?? [], error: null };
+  }
   if (result.error) {
     return serviceError('load-open-trips', result.error);
   }

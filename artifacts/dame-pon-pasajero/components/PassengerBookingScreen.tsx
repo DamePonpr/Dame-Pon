@@ -1,13 +1,15 @@
 import { Feather } from '@expo/vector-icons';
-import { useEffect, useMemo, useState } from 'react';
-import { Linking, Platform, Text, View, useWindowDimensions } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Linking, Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { AppButton } from '@workspace/dame-pon-shared/components/AppButton';
 import GoogleTextInput from '@workspace/dame-pon-shared/components/GoogleTextInput';
 import { LiveRideMap } from '@workspace/dame-pon-shared/components/LiveRideMap';
 import { RoadRouteCard } from '@workspace/dame-pon-shared/components/RoadRouteCard';
 import { useFareQuote } from '@workspace/dame-pon-shared/hooks/useFareQuote';
+import { useRideAvailability } from '@workspace/dame-pon-shared/hooks/useRideAvailability';
 import { useRoadRoute } from '@workspace/dame-pon-shared/hooks/useRoadRoute';
+import { quotesRequired } from '@workspace/dame-pon-shared/lib/quoteClient';
 import { useColors } from '@workspace/dame-pon-shared/hooks/useColors';
 import { canAdvancePassengerBooking, canConfirmPassengerBooking, hasPreciseTripPoints } from '@workspace/dame-pon-shared/lib/passengerBooking';
 import { isPuertoRicoPoint } from '@workspace/dame-pon-shared/lib/roadRouting';
@@ -39,33 +41,35 @@ export function PassengerBookingScreen() {
       ? 'Tarjeta (no integrada)'
       : 'Sin preferencia guardada';
   const route = useRoadRoute(`${userId ?? 'signed-out'}:passenger-booking`, origin, destination);
-  // There is no category/availability feed yet, so do not request a fare for a vehicle the backend
-  // cannot confirm. The server-quote hook remains gated for a future real category selection.
-  const fare = useFareQuote(userId ?? '', origin, destination, false);
   const routeIsCurrent = route.status === 'ready'
     && canAdvancePassengerBooking('route', {
       origin,
       destination,
       route: route.route,
       selectedOption: null,
-      quoteRequired: fare.required,
-      quote: fare.quote,
+      quoteRequired: false,
+      quote: null,
     });
+  const availability = useRideAvailability(
+    userId ?? '',
+    origin,
+    destination,
+    routeIsCurrent,
+  );
+  const availableOptions = availability.categories.map((option) => ({
+    ...option,
+    enabled: !quotesRequired() || option.vehicleType === 'sedan',
+  }));
+  const selectedOption = availableOptions.find((option) => option.id === draft.selectedOptionId) ?? null;
+  const fare = useFareQuote(
+    userId ?? '',
+    origin,
+    destination,
+    routeIsCurrent && selectedOption?.vehicleType === 'sedan',
+  );
   const pointsArePrecise = hasPreciseTripPoints(origin, destination);
   const originComplete = !!origin && isPuertoRicoPoint(origin) && !!origin.address.trim();
   const destinationComplete = !!destination && isPuertoRicoPoint(destination) && !!destination.address.trim();
-
-  const noRideCategories = useMemo(() => (
-    <View style={{ gap: 8, paddingVertical: 6 }}>
-      <Text style={{ color: colors.foreground, fontFamily: 'Jakarta-Bold', fontSize: 15 }}>
-        No hay categorías con disponibilidad confirmada.
-      </Text>
-      <Text style={{ color: colors.mutedForeground, fontFamily: 'Jakarta', fontSize: 12, lineHeight: 18 }}>
-        El servidor todavía no ofrece una consulta fiable de vehículos disponibles para esta ruta. No mostraremos
-        categorías, plazas ni tiempos de recogida sin esa verificación.
-      </Text>
-    </View>
-  ), [colors.foreground, colors.mutedForeground]);
 
   const planInformation = (
     <View style={{ gap: 9 }}>
@@ -107,6 +111,9 @@ export function PassengerBookingScreen() {
         {destination?.address ?? 'Destino pendiente'}
       </Text>
       <RoadRouteCard state={route} retry={route.retry} />
+      <Text style={{ color: colors.mutedForeground, fontFamily: 'Jakarta', fontSize: 11, lineHeight: 16 }}>
+        La duración mostrada corresponde al recorrido por carretera; no es el tiempo de llegada de un conductor.
+      </Text>
       <AppButton
         label={draft.adjustingPickupOnMap ? 'Toca el mapa para fijar el punto' : 'Ajustar recogida en el mapa'}
         variant={draft.adjustingPickupOnMap ? 'primary' : 'secondary'}
@@ -144,16 +151,19 @@ export function PassengerBookingScreen() {
     origin,
     destination,
     route: route.route,
-    selectedOption: null,
+    selectedOption,
     quoteRequired: fare.required,
     quote: fare.quote,
   };
-  const canConfirm = !home.loading && !home.actionLoading && !home.activeTrip && canConfirmPassengerBooking(bookingInput);
+  const canConfirm = !home.loading && !home.actionLoading && !home.activeTrip
+    && availability.isCurrent && canConfirmPassengerBooking(bookingInput);
   const canNext = draft.stage === 'plan'
     ? pointsArePrecise
     : draft.stage === 'route'
       ? routeIsCurrent
-      : draft.stage === 'rides';
+      : draft.stage === 'rides'
+        ? canAdvancePassengerBooking('rides', bookingInput)
+        : false;
 
   useEffect(() => {
     if (!userId) router.replace('/(auth)/sign-in');
@@ -209,7 +219,7 @@ export function PassengerBookingScreen() {
         : 'No se puede confirmar: falta una opción de viaje realmente disponible.');
       return;
     }
-    const result = await home.selectDestination(destination, route.route, fare.quote);
+    const result = await home.selectDestination(destination, route.route, fare.quote, selectedOption);
     if (result?.errorCode === 'quote_expired') fare.invalidate();
     if (result?.data) {
       draft.setStage('home');
@@ -282,12 +292,87 @@ export function PassengerBookingScreen() {
     />
   );
 
+  const rideAvailability = (
+    <View style={{ gap: 10 }}>
+      {availability.loading ? <ActivityIndicator color={colors.primary} /> : null}
+      <Text accessibilityLiveRegion="polite" style={{ color: colors.mutedForeground, fontFamily: 'Jakarta', fontSize: 12, lineHeight: 18 }}>
+        {availability.message}
+      </Text>
+      {availableOptions.map((option) => {
+        const selected = draft.selectedOptionId === option.id;
+        const quoteSupported = !fare.required || option.vehicleType === 'sedan';
+        return (
+          <Pressable
+            key={option.id}
+            accessibilityRole="radio"
+            accessibilityLabel={`${vehicleLabel(option.vehicleType)}, ${option.minimumSeatCapacity} a ${option.maximumSeatCapacity} plazas, ${option.availableVehicleCount} disponibles`}
+            accessibilityState={{ selected, disabled: !option.enabled || !quoteSupported }}
+            testID={`passenger-ride-option-${option.vehicleType}`}
+            disabled={!option.enabled || !quoteSupported || availability.loading}
+            onPress={() => {
+              draft.selectOption(option.id);
+              setFlowError('');
+            }}
+            style={({ pressed }) => ({
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: selected ? colors.primary : colors.border,
+              backgroundColor: selected ? colors.secondary : colors.card,
+              opacity: !quoteSupported ? 0.55 : pressed ? 0.8 : 1,
+              padding: 13,
+              gap: 4,
+            })}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <Text style={{ color: colors.foreground, fontFamily: 'Jakarta-SemiBold', fontSize: 14 }}>
+                {vehicleLabel(option.vehicleType)}
+              </Text>
+              <Text style={{ color: selected ? colors.primary : colors.mutedForeground, fontFamily: 'Jakarta-SemiBold', fontSize: 11 }}>
+                {selected ? 'Seleccionado' : `${option.availableVehicleCount} disponible${option.availableVehicleCount === 1 ? '' : 's'}`}
+              </Text>
+            </View>
+            <Text style={{ color: colors.mutedForeground, fontFamily: 'Jakarta', fontSize: 11, lineHeight: 16 }}>
+              Capacidades observadas: {option.minimumSeatCapacity === option.maximumSeatCapacity
+                ? `${option.minimumSeatCapacity} plazas`
+                : `${option.minimumSeatCapacity}–${option.maximumSeatCapacity} plazas`}. La unidad exacta se confirma al asignarse.
+            </Text>
+            {!quoteSupported ? (
+              <Text style={{ color: colors.destructive, fontFamily: 'Jakarta-Medium', fontSize: 11 }}>
+                Cotización aprobada no disponible para esta categoría.
+              </Text>
+            ) : null}
+          </Pressable>
+        );
+      })}
+      {availability.status === 'error' || availability.status === 'stale' ? (
+        <AppButton label="Actualizar disponibilidad" variant="secondary" onPress={availability.retry} />
+      ) : null}
+    </View>
+  );
+
   const fareSummary = (
-    <Text accessibilityLiveRegion="polite" style={{ color: colors.mutedForeground, fontFamily: 'Jakarta', fontSize: 12, lineHeight: 18 }}>
-      {fare.required
-        ? 'La cotización obligatoria se solicitará cuando exista una categoría verificable.'
-        : 'No hay tarifa comercial habilitada para mostrar. No se inventa un precio ni se inicia un cobro.'}
-    </Text>
+    <View style={{ gap: 5 }}>
+      {fare.required && fare.quote ? (
+        <>
+          <Text style={{ color: colors.foreground, fontFamily: 'Jakarta-Bold', fontSize: 18 }}>
+            ${(fare.quote.totalCents / 100).toFixed(2)} USD
+          </Text>
+          <Text style={{ color: colors.mutedForeground, fontFamily: 'Jakarta', fontSize: 11, lineHeight: 16 }}>
+            Cotización del servidor · vence {new Date(fare.quote.expiresAt).toLocaleTimeString('es-PR')}. No se inicia ningún cobro.
+          </Text>
+        </>
+      ) : (
+        <Text accessibilityLiveRegion="polite" style={{ color: colors.mutedForeground, fontFamily: 'Jakarta', fontSize: 12, lineHeight: 18 }}>
+          {fare.required
+            ? selectedOption?.vehicleType !== 'sedan' && selectedOption
+              ? 'No hay cotización aprobada para esta categoría. No se puede confirmar.'
+              : fare.loading
+                ? 'Consultando cotización aprobada del servidor…'
+                : fare.message
+            : 'No hay tarifa comercial habilitada para mostrar. No se inventa un precio ni se inicia un cobro.'}
+        </Text>
+      )}
+    </View>
   );
   const pageInformation = draft.stage === 'plan' ? planInformation : null;
 
@@ -298,7 +383,7 @@ export function PassengerBookingScreen() {
       originField={originField}
       destinationField={destinationField}
       routeSummary={routeSummary}
-      rideAvailability={noRideCategories}
+      rideAvailability={rideAvailability}
       fareSummary={fareSummary}
       paymentSummary={paymentSummary}
       pageInformation={pageInformation}
@@ -321,4 +406,15 @@ export function PassengerBookingScreen() {
       }}
     />
   );
+}
+
+function vehicleLabel(type: string) {
+  switch (type) {
+    case 'sedan': return 'Sedán';
+    case 'suv': return 'SUV';
+    case 'van': return 'Van';
+    case 'wagon': return 'Wagon';
+    case 'wheelchair_accessible': return 'Accesible';
+    default: return 'Vehículo';
+  }
 }

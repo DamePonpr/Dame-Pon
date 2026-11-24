@@ -1,12 +1,37 @@
 import { isPuertoRicoPoint, routeMatches, type RoadPoint, type RoadRoute } from './roadRouting';
 import { quoteMatches, type FareQuote, type QuotePoint } from './quotePolicy';
+import type { VehicleType } from './rideService';
 
 export type PassengerBookingStage = 'home' | 'plan' | 'route' | 'rides' | 'payment';
 
 export interface PassengerRideOption {
   id: string;
+  vehicleType: VehicleType;
+  minimumSeatCapacity: number;
+  maximumSeatCapacity: number;
+  availableVehicleCount: number;
+  checkedAt: string;
   enabled: boolean;
   availabilityVerified: boolean;
+}
+
+export function hasCurrentRideAvailability(
+  option: PassengerRideOption | null,
+  now = Date.now(),
+): option is PassengerRideOption {
+  const checkedAt = option ? Date.parse(option.checkedAt) : NaN;
+  return !!option
+    && option.enabled
+    && option.availabilityVerified
+    && Number.isSafeInteger(option.minimumSeatCapacity)
+    && Number.isSafeInteger(option.maximumSeatCapacity)
+    && Number.isSafeInteger(option.availableVehicleCount)
+    && option.minimumSeatCapacity > 0
+    && option.maximumSeatCapacity >= option.minimumSeatCapacity
+    && option.availableVehicleCount > 0
+    && Number.isFinite(checkedAt)
+    && checkedAt <= now
+    && now - checkedAt < 30_000;
 }
 
 export function hasPreciseTripPoints(
@@ -52,8 +77,7 @@ export function canConfirmPassengerBooking(input: {
   const now = input.now ?? Date.now();
   return hasPreciseTripPoints(input.origin, input.destination)
     && hasCurrentRoadRoute(input.route, input.origin, input.destination, now)
-    && !!input.selectedOption?.enabled
-    && input.selectedOption.availabilityVerified
+    && hasCurrentRideAvailability(input.selectedOption, now)
     && (!input.quoteRequired || hasCurrentServerQuote(input.quote, input.origin, input.destination, now));
 }
 
@@ -73,7 +97,7 @@ export function canAdvancePassengerBooking(
   if (stage === 'route') {
     return hasCurrentRoadRoute(input.route, input.origin, input.destination, input.now);
   }
-  if (stage === 'rides') return true;
+  if (stage === 'rides') return canConfirmPassengerBooking(input);
   return false;
 }
 

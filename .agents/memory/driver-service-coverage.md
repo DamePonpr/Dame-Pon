@@ -7,4 +7,4 @@ The choices “solo mi municipio”, “municipios limítrofes” and “toda la
 
 **Why:** The user explicitly requires coverage to express what trips a driver is willing to accept, not to constrain a passenger’s origin or destination.
 
-**How to apply:** Only expose a coverage mode in the driver app when authoritative backend dispatch rules and municipality-boundary data support it. Until then, do not imply that neighboring or island-wide coverage is operational; keep passenger origin/destination independent of driver coverage.
+**How to apply:** Anchor a driver's mode to `Pueblo activo` and require both pickup and destination to fall within that mode. Derive neighbors from versioned official shared-boundary data, never centroid distance; fail closed and keep choices inactive until backend enforcement and complete geography are enabled. Keep passenger origin/destination independent of driver coverage.

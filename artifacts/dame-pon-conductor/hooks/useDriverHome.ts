@@ -12,10 +12,14 @@ import {
   isLikelySessionError,
   saveDriverSetup,
   setDriverActiveMunicipality,
+  getDriverServiceCoverage,
+  setDriverServiceCoverage,
   subscribeToOpenTrips,
   subscribeToTrips,
   updateTripStatus,
   type DriverLocation,
+  type DriverServiceCoverage,
+  type DriverServiceCoverageMode,
   type DriverSetup,
   type Trip,
   type TripParticipantDetails,
@@ -38,6 +42,8 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
   const [setup, setSetup] = useState<DriverSetup | null>(null);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [municipalities, setMunicipalities] = useState<Municipality[]>([]);
+  const [serviceCoverage, setServiceCoverage] = useState<DriverServiceCoverage | null>(null);
+  const [serviceCoverageError, setServiceCoverageError] = useState('');
   const [activeTrip, setActiveTrip] = useState<Trip | null>(null);
   const [participantDetails, setParticipantDetails] = useState<TripParticipantDetails | null>(null);
   const presence = useDriverPresence();
@@ -63,18 +69,21 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
     if (!userId || refreshInFlight.current) return;
     refreshInFlight.current = true;
     try {
-      const [setupResult, tripResult, openResult, municipalityResult, ratingResult] = await Promise.all([
+      const [setupResult, tripResult, openResult, municipalityResult, ratingResult, coverageResult] = await Promise.all([
         getDriverSetup(userId),
         getDriverActiveTrip(userId),
         isOnline ? getOpenTrips() : Promise.resolve({ data: [], error: null }),
         getMunicipalities(),
         getReceivedRatingAverage(userId),
+        getDriverServiceCoverage(),
       ]);
       if (setupResult.error) handleError(setupResult.error);
       if (tripResult.error) handleError(tripResult.error);
       if (openResult.error) handleError(openResult.error);
       if (municipalityResult.error) handleError(municipalityResult.error);
       if (ratingResult.error) handleError(ratingResult.error);
+      setServiceCoverage(coverageResult.data);
+      setServiceCoverageError(coverageResult.error ?? '');
       setSetup(setupResult.data);
       setActiveTrip(tripResult.data?.status === 'completed' ? null : tripResult.data);
       if (tripResult.data && tripResult.data.status !== 'completed') {
@@ -233,12 +242,30 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
     void refresh();
   }, [handleError, refresh]);
 
+  const changeServiceCoverage = useCallback(async (mode: DriverServiceCoverageMode) => {
+    if (!serviceCoverage?.canChange) {
+      setServiceCoverageError('La cobertura espera la activación segura del servicio y límites oficiales completos.');
+      return;
+    }
+    setActionLoading(true);
+    const result = await setDriverServiceCoverage(mode);
+    setActionLoading(false);
+    if (result.error) {
+      setServiceCoverageError(result.error);
+      return;
+    }
+    setServiceCoverage((current) => current ? { ...current, coverageMode: result.data } : current);
+    setServiceCoverageError('');
+  }, [serviceCoverage?.canChange]);
+
   return {
     loading,
     actionLoading,
     setup,
     trips: isOnline ? trips : [],
     municipalities,
+    serviceCoverage,
+    serviceCoverageError,
     activeTrip,
     participantDetails,
     orderedMunicipalities,
@@ -258,6 +285,7 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
     saveVehicle,
     chooseMunicipality,
     changeActiveMunicipality,
+    changeServiceCoverage,
     clearCompletion: () => setCompletion(null),
     retry: refresh,
     isTripInActiveMunicipality,

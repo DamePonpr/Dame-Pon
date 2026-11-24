@@ -222,7 +222,15 @@ create trigger zz_quote_trip_integrity before insert or update on public.trips
 
 create function public.quote_server_confirm(p_actor uuid,p_quote uuid,p_key uuid) returns uuid
 language plpgsql security definer set search_path='' as $$
-declare q public.ride_quotes; prior public.ride_quotes; tid uuid:=gen_random_uuid();
+declare
+  q public.ride_quotes;
+  prior public.ride_quotes;
+  tid uuid:=gen_random_uuid();
+  dispatch_on boolean:=false;
+  dispatch_version text;
+  pickup_municipio text;
+  dropoff_municipio text;
+  locked_vehicle uuid;
 begin
   if p_key is null then raise exception 'idempotency_conflict' using errcode='22023'; end if;
   perform pg_advisory_xact_lock(hashtextextended(p_actor::text||p_key::text,0));
@@ -237,13 +245,54 @@ begin
   if q.expires_at<=clock_timestamp() then raise exception 'quote_expired' using errcode='22023'; end if;
   if not ((public.quote_server_context(p_actor)->>'enabled')::boolean)
     then raise exception 'quotes_unavailable' using errcode='42501'; end if;
+
+  -- Optional additive dispatch contract. Keep this quote draft independently
+  -- installable; strict availability is enforced only when its own gate exists
+  -- and is explicitly enabled.
+  if to_regprocedure('public.dispatch_enforcement_enabled()') is not null then
+    execute 'select public.dispatch_enforcement_enabled()' into dispatch_on;
+  end if;
+  if dispatch_on then
+    execute 'select active_geography_version from public.dispatch_rollout_control where singleton'
+      into dispatch_version;
+    execute 'select public.dispatch_municipality_for_point($1,$2)'
+      into pickup_municipio
+      using (q.origin->>'latitude')::double precision, (q.origin->>'longitude')::double precision;
+    execute 'select public.dispatch_municipality_for_point($1,$2)'
+      into dropoff_municipio
+      using (q.destination->>'latitude')::double precision, (q.destination->>'longitude')::double precision;
+    if dispatch_version is null or pickup_municipio is null or dropoff_municipio is null then
+      raise exception 'municipality_unverified' using errcode='42501';
+    end if;
+    execute 'select public.dispatch_lock_eligible_vehicle($1::public.vehicle_type,$2,$3,$4)'
+      into locked_vehicle
+      using q.vehicle_type, pickup_municipio, dropoff_municipio, dispatch_version;
+    if locked_vehicle is null then
+      raise exception 'availability_changed' using errcode='40001';
+    end if;
+  end if;
+
   update public.ride_quotes set trip_id=tid,confirmation_key=p_key where id=q.id;
-  insert into public.trips(id,passenger_id,status,passenger_pin,quote_id,
-    pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,fare_estimate)
-  values(tid,p_actor,'requested',lpad((floor(random()*10000))::integer::text,4,'0'),q.id,
-    q.origin->>'address',(q.origin->>'latitude')::double precision,(q.origin->>'longitude')::double precision,
-    q.destination->>'address',(q.destination->>'latitude')::double precision,(q.destination->>'longitude')::double precision,
-    q.total_cents::numeric/100);
+  if to_regclass('public.dispatch_rollout_control') is not null then
+    execute 'insert into public.trips(id,passenger_id,status,passenger_pin,quote_id,
+      pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,
+      fare_estimate,requested_vehicle_type,request_idempotency_key,request_fingerprint,
+      pickup_municipality_id,dropoff_municipality_id,dispatch_geography_version)
+      values($1,$2,''requested'',lpad((floor(random()*10000))::integer::text,4,''0''),$3,
+      $4,$5,$6,$7,$8,$9,$10,$11::public.vehicle_type,''quote:''||$12,$13,$14,$15,$16)'
+    using tid,p_actor,q.id,
+      q.origin->>'address',(q.origin->>'latitude')::double precision,(q.origin->>'longitude')::double precision,
+      q.destination->>'address',(q.destination->>'latitude')::double precision,(q.destination->>'longitude')::double precision,
+      q.total_cents::numeric/100,q.vehicle_type,p_key::text,q.route_hash,
+      pickup_municipio,dropoff_municipio,dispatch_version;
+  else
+    insert into public.trips(id,passenger_id,status,passenger_pin,quote_id,
+      pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,fare_estimate)
+    values(tid,p_actor,'requested',lpad((floor(random()*10000))::integer::text,4,'0'),q.id,
+      q.origin->>'address',(q.origin->>'latitude')::double precision,(q.origin->>'longitude')::double precision,
+      q.destination->>'address',(q.destination->>'latitude')::double precision,(q.destination->>'longitude')::double precision,
+      q.total_cents::numeric/100);
+  end if;
   return tid;
 end; $$;
 

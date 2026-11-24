@@ -4,7 +4,12 @@ import { useAssignedDriverPresence } from './useAssignedDriverPresence';
 import type { LocationValue } from '@workspace/dame-pon-shared/types/type';
 import { isPuertoRicoPoint, routeMatches, type RoadRoute } from '@workspace/dame-pon-shared/lib/roadRouting';
 import type { FareQuote } from '@workspace/dame-pon-shared/lib/quotePolicy';
-import { createPassengerRequestGate, hasCurrentServerQuote } from '@workspace/dame-pon-shared/lib/passengerBooking';
+import {
+  createPassengerRequestGate,
+  hasCurrentRideAvailability,
+  hasCurrentServerQuote,
+  type PassengerRideOption,
+} from '@workspace/dame-pon-shared/lib/passengerBooking';
 import { quotesRequired } from '@workspace/dame-pon-shared/lib/quoteClient';
 import { usePassengerBookingDraft } from '@/store/passengerBooking';
 import {
@@ -47,6 +52,7 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
   const [completion, setCompletion] = useState<CompletionState | null>(null);
   const refreshInFlight = useRef(false);
   const submissionGate = useRef(createPassengerRequestGate());
+  const requestKey = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const handleError = useCallback((message: string) => {
     if (isLikelySessionError(message)) {
@@ -164,7 +170,12 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
 
 
   const requesting=useRef(false);
-  const selectDestination = useCallback(async (destination: LocationValue, route:RoadRoute|null,quote?:FareQuote|null) => {
+  const selectDestination = useCallback(async (
+    destination: LocationValue,
+    route: RoadRoute | null,
+    quote: FareQuote | null | undefined,
+    selectedOption: PassengerRideOption | null,
+  ) => {
     if (!userId) return;
     if(activeTrip || requesting.current) return;
     if (!pickup || !isPuertoRicoPoint(pickup) || !isPuertoRicoPoint(destination)
@@ -172,9 +183,28 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
       setError('Confirma origen, destino y una ruta reciente antes de solicitar el viaje.');
       return;
     }
+    if (!hasCurrentRideAvailability(selectedOption)) {
+      setError('La disponibilidad de esta categoría venció o cambió. Actualízala antes de confirmar.');
+      return;
+    }
     if (quotesRequired() && !hasCurrentServerQuote(quote ?? null, pickup, destination)) {
       setError('La cotización obligatoria no coincide o venció. Solicita otra antes de confirmar.');
       return;
+    }
+    if (quotesRequired() && quote?.vehicleType !== selectedOption.vehicleType) {
+      setError('La cotización no corresponde a la categoría seleccionada.');
+      return;
+    }
+    const fingerprint = JSON.stringify([
+      pickup.address, pickup.latitude, pickup.longitude,
+      destination.address, destination.latitude, destination.longitude,
+      selectedOption.vehicleType,
+    ]);
+    if (requestKey.current?.fingerprint !== fingerprint) {
+      const cryptoApi = globalThis.crypto as Crypto & { randomUUID?: () => string };
+      const key = cryptoApi?.randomUUID?.()
+        ?? `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+      requestKey.current = { fingerprint, key };
     }
     if (!submissionGate.current.tryStart()) {
       setError('Esta solicitud ya se está enviando o su resultado aún se verifica. Revisa Viajes antes de volver a intentarlo.');
@@ -190,6 +220,10 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
         { address: pickup.address, latitude: pickup.latitude, longitude: pickup.longitude },
         { latitude: destination.latitude, longitude: destination.longitude },
         quote,
+        {
+          vehicleType: selectedOption.vehicleType,
+          idempotencyKey: requestKey.current.key,
+        },
       );
       if (result.error) {
         const active = await getPassengerActiveTrip(userId);
@@ -198,6 +232,11 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
           setActiveTrip(active.data);
           setError('');
           return { ...result, data: active.data };
+        }
+        if (result.errorCode === 'request_committed_read_failed') {
+          submissionGate.current.finish('uncertain');
+          setError(result.error);
+          return result;
         }
         submissionGate.current.finish('retryable');
         handleError(result.error);
@@ -238,6 +277,7 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
       return;
     }
     submissionGate.current.reset();
+    requestKey.current = null;
     setActiveTrip(null);
     void refresh();
   }, [activeTrip, handleError, refresh, userId]);

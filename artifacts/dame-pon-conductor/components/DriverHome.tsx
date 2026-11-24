@@ -11,6 +11,7 @@ import { useColors } from '@workspace/dame-pon-shared/hooks/useColors';
 import { useDriverHome } from '@/hooks/useDriverHome';
 import type { Profile } from '@workspace/dame-pon-shared/context/AuthContext';
 import type { MunicipalityDecision } from '@workspace/dame-pon-shared/lib/municipality';
+import type { DriverServiceCoverageMode } from '@workspace/dame-pon-shared/lib/rideService';
 import { MunicipalityPicker } from '@workspace/dame-pon-shared/components/MunicipalityPicker';
 import { DriverDocumentsPanel } from './DriverDocumentsPanel';
 import { useDriverDocuments } from '../hooks/useDriverDocuments';
@@ -18,6 +19,28 @@ import { useRoadRoute } from '@workspace/dame-pon-shared/hooks/useRoadRoute';
 import { tripRoutePoints } from '@workspace/dame-pon-shared/lib/roadRouting';
 import { RoadRouteCard } from '@workspace/dame-pon-shared/components/RoadRouteCard';
 import { TripFareSummary } from '@workspace/dame-pon-shared/components/TripFareSummary';
+
+const coverageOptions: Array<{
+  mode: DriverServiceCoverageMode;
+  label: string;
+  description: string;
+}> = [
+  {
+    mode: 'municipality',
+    label: 'Solo mi municipio',
+    description: 'Recogida y destino dentro de tu Pueblo activo.',
+  },
+  {
+    mode: 'neighbors',
+    label: 'Municipios limítrofes',
+    description: 'Ambos extremos dentro de tu Pueblo activo o un municipio adyacente verificado.',
+  },
+  {
+    mode: 'island',
+    label: 'Toda la isla de Puerto Rico',
+    description: 'Recogida y destino dentro de los municipios con límites oficiales cargados.',
+  },
+];
 
 export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
   profile: Profile;
@@ -118,6 +141,62 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
           />
         </View>
 
+        <View style={[styles.coverageCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Ámbito de servicio</Text>
+          <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>
+            Esta configuración es solo para el conductor y usa tu Pueblo activo como ancla.
+            Municipio base y Pueblo activo no se modifican.
+          </Text>
+          {coverageOptions.map((option) => {
+            const selected = home.serviceCoverage?.coverageMode === option.mode;
+            const canChange = home.serviceCoverage?.canChange === true
+              && !home.activeTrip && !home.actionLoading;
+            return (
+              <Pressable
+                key={option.mode}
+                accessibilityRole="radio"
+                accessibilityLabel={option.label}
+                accessibilityState={{ selected, disabled: !canChange }}
+                testID={`driver-coverage-${option.mode}`}
+                disabled={!canChange}
+                onPress={() => void home.changeServiceCoverage(option.mode)}
+                style={({ pressed }) => [
+                  styles.coverageOption,
+                  {
+                    backgroundColor: selected ? colors.secondary : colors.background,
+                    borderColor: selected ? colors.primary : colors.border,
+                    opacity: !canChange ? 0.58 : pressed ? 0.76 : 1,
+                  },
+                ]}
+              >
+                <View style={styles.coverageOptionTop}>
+                  <Text style={[styles.coverageOptionTitle, { color: colors.foreground }]}>{option.label}</Text>
+                  <Feather
+                    name={selected ? 'check-circle' : 'circle'}
+                    size={17}
+                    color={selected ? colors.primary : colors.mutedForeground}
+                  />
+                </View>
+                <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>{option.description}</Text>
+              </Pressable>
+            );
+          })}
+          <Text accessibilityLiveRegion="polite" style={[styles.cardCaption, { color: colors.mutedForeground }]}>
+            {!home.serviceCoverage
+              ? 'El servidor aún no valida estos ámbitos. Los controles quedan desactivados y no se presume cobertura.'
+              : home.activeTrip
+                ? 'No se puede cambiar el ámbito durante un viaje activo.'
+                : !home.serviceCoverage.enforcementEnabled || !home.serviceCoverage.geographyReady
+                  ? 'El catálogo oficial de límites aún no está completo o la compuerta sigue apagada. Mientras tanto, solo se conserva Pueblo activo.'
+                  : `Ámbito seleccionado: ${coverageLabel(home.serviceCoverage.coverageMode)} · ambos extremos del viaje deben cumplir la regla.`}
+          </Text>
+          {home.serviceCoverageError && home.serviceCoverage ? (
+            <Text style={[styles.error, { color: colors.destructive }]}>
+              No se pudo guardar el ámbito. Inténtalo de nuevo cuando la conexión esté estable.
+            </Text>
+          ) : null}
+        </View>
+
         {!home.setup?.vehicle ? <VehicleForm home={home} colors={colors} /> : null}
         {home.activeTrip ? (
           <View style={[styles.activeTrip, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -155,6 +234,11 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.cardTitle, { color: colors.foreground }]}>{trip.municipio_origen ?? 'Puerto Rico'}</Text>
                   <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>{trip.pickup_address} → {trip.dropoff_address}</Text>
+                  {trip.requested_vehicle_type ? (
+                    <Text style={[styles.cardCaption, { color: colors.primary }]}>
+                      Categoría solicitada: {vehicleLabel(trip.requested_vehicle_type)}
+                    </Text>
+                  ) : null}
                 </View>
                 <AppButton label="Aceptar" onPress={() => void home.accept(trip)} loading={home.actionLoading} />
               </View>
@@ -237,6 +321,21 @@ function MunicipalityDecisionCard({ home, colors }: { home: ReturnType<typeof us
   );
 }
 
+function coverageLabel(mode: DriverServiceCoverageMode | null) {
+  return coverageOptions.find((option) => option.mode === mode)?.label ?? 'Sin seleccionar';
+}
+
+function vehicleLabel(type: string) {
+  switch (type) {
+    case 'sedan': return 'Sedán';
+    case 'suv': return 'SUV';
+    case 'van': return 'Van';
+    case 'wagon': return 'Wagon';
+    case 'wheelchair_accessible': return 'Accesible';
+    default: return 'Vehículo';
+  }
+}
+
 const styles = StyleSheet.create({
   sheetContent: { gap: 12 },
   sheetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
@@ -253,6 +352,10 @@ const styles = StyleSheet.create({
   municipalityControls: { gap: 9 },
   municipalityRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 2 },
   municipalityChip: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 13, paddingVertical: 9 },
+  coverageCard: { marginTop: 14, borderWidth: 1, borderRadius: 18, padding: 13, gap: 9 },
+  coverageOption: { borderWidth: 1, borderRadius: 14, padding: 11, gap: 4 },
+  coverageOptionTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  coverageOptionTitle: { fontFamily: 'Jakarta-SemiBold', fontSize: 13 },
   vehicleCard: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 8 },
   input: { borderWidth: 1, borderRadius: 12, minHeight: 44, paddingHorizontal: 12, fontFamily: 'Jakarta', fontSize: 13 },
   activeTrip: { borderRadius: 18, borderWidth: 1, padding: 16, gap: 9 },
