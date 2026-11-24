@@ -110,13 +110,18 @@ test('confirmar solo ID y clave: propietario viene del token y expiración no cr
     assert.equal(d.calls.find(c=>c[0]==='quote_server_confirm')[1].p_actor,P);
   });
 });
-test('las dos entradas usan cotización y el camino central no omite el control al confirmar',()=>{
+test('el flujo único exige cotización y las rutas antiguas no evitan el control al confirmar',()=>{
   const read=p=>readFileSync(new URL(p,root),'utf8');
-  for(const path of ['artifacts/dame-pon-pasajero/components/PassengerHome.tsx','artifacts/dame-pon-pasajero/components/Payment.tsx']) {
-    assert.match(read(path),/useFareQuote/);assert.match(read(path),/fare\.required.*!fare\.quote/);
+  const booking=read('artifacts/dame-pon-pasajero/components/PassengerBookingScreen.tsx');
+  assert.match(booking,/useFareQuote/);
+  assert.match(booking,/fare\.required\s*&&\s*!fare\.quote/);
+  assert.match(booking,/canConfirmPassengerBooking/);
+  for(const path of ['artifacts/dame-pon-pasajero/app/(root)/find-ride.tsx','artifacts/dame-pon-pasajero/app/(root)/confirm-ride.tsx','artifacts/dame-pon-pasajero/app/(root)/book-ride.tsx']) {
+    assert.match(read(path),/LegacyBookingRedirect/);
   }
   assert.match(read('packages/shared/src/lib/rideService.ts'),/if\(quotesRequired\(\)\)/);
   assert.doesNotMatch(read('artifacts/dame-pon-pasajero/components/Payment.tsx'),/\$\{amount\}/);
+  assert.doesNotMatch(read('artifacts/dame-pon-pasajero/components/Payment.tsx'),/requestTrip/);
   const sql=read('docs/phase4-drafts/001_quote_schema_and_rpc.sql');
   assert.doesNotMatch(sql,/insert into public\.fare_rules|insert into public\.payments|update public\.payments/i);
   assert.match(sql,/default false/);assert.match(sql,/grant execute[\s\S]*to service_role/);

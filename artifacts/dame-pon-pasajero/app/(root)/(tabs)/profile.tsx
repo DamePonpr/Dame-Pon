@@ -10,6 +10,8 @@ import { useAuth } from "@workspace/dame-pon-shared/context/AuthContext";
 import { icons } from "@workspace/dame-pon-shared/constants";
 import { useColors } from "@workspace/dame-pon-shared/hooks/useColors";
 import { SettingsModal } from "@workspace/dame-pon-shared/components/SettingsModal";
+import { useLocationStore } from "@/store";
+import { usePassengerBookingDraft } from "@/store/passengerBooking";
 
 export default function Profile() {
   const colors = useColors();
@@ -31,7 +33,17 @@ export default function Profile() {
           <InputField label="Rol" value={profile?.role === "conductor" ? "Conductor" : "Pasajero"} editable={false} icon={icons.profile} />
         </View>
         <CustomButton title="Apariencia" bgVariant="secondary" textVariant="secondary" onPress={() => setSettingsVisible(true)} style={styles.settings} />
-        <CustomButton title="Cerrar sesión" bgVariant="outline" textVariant="secondary" onPress={() => void signOut()} style={styles.logout} />
+        <CustomButton
+          title="Cerrar sesión"
+          bgVariant="outline"
+          textVariant="secondary"
+          onPress={() => {
+            usePassengerBookingDraft.getState().reset();
+            useLocationStore.getState().resetLocations();
+            void signOut();
+          }}
+          style={styles.logout}
+        />
         <View style={styles.stamp}><BuildStamp /></View>
       </ScrollView>
       <SettingsModal visible={settingsVisible} onClose={() => setSettingsVisible(false)} />

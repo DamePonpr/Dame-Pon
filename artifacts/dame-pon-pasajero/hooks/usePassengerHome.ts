@@ -4,6 +4,9 @@ import { useAssignedDriverPresence } from './useAssignedDriverPresence';
 import type { LocationValue } from '@workspace/dame-pon-shared/types/type';
 import { isPuertoRicoPoint, routeMatches, type RoadRoute } from '@workspace/dame-pon-shared/lib/roadRouting';
 import type { FareQuote } from '@workspace/dame-pon-shared/lib/quotePolicy';
+import { createPassengerRequestGate, hasCurrentServerQuote } from '@workspace/dame-pon-shared/lib/passengerBooking';
+import { quotesRequired } from '@workspace/dame-pon-shared/lib/quoteClient';
+import { usePassengerBookingDraft } from '@/store/passengerBooking';
 import {
   cancelTrip,
   getPassengerActiveTrip,
@@ -31,14 +34,19 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
   const [history, setHistory] = useState<TripHistoryItem[]>([]);
   const [activeTrip, setActiveTrip] = useState<Trip | null>(null);
   const [participantDetails, setParticipantDetails] = useState<TripParticipantDetails | null>(null);
-  const [pickup, setPickup] = useState<LocationValue | null>(null);
-  const [locationMessage,setLocationMessage] = useState('');
+  const pickup = usePassengerBookingDraft((state) => state.origin);
+  const setDraftOrigin = usePassengerBookingDraft((state) => state.setOrigin);
+  const [locationMessage,setLocationMessage] = useState('Elige el origen o usa tu GPS cuando quieras.');
+  const [locationPermissionDenied, setLocationPermissionDenied] = useState(false);
+  const [locationPermissionCanAskAgain, setLocationPermissionCanAskAgain] = useState(true);
+  const [locationServicesDisabled, setLocationServicesDisabled] = useState(false);
   const pickupGeneration=useRef(0);
   const presence = useAssignedDriverPresence(userId, activeTrip);
   const driverLocation = presence.location;
   const [error, setError] = useState('');
   const [completion, setCompletion] = useState<CompletionState | null>(null);
   const refreshInFlight = useRef(false);
+  const submissionGate = useRef(createPassengerRequestGate());
 
   const handleError = useCallback((message: string) => {
     if (isLikelySessionError(message)) {
@@ -56,10 +64,16 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
     const permission = await Location.requestForegroundPermissionsAsync();
     if(version!==pickupGeneration.current) return;
     if (permission.status !== 'granted') {
+      setLocationPermissionDenied(true);
+      setLocationPermissionCanAskAgain(permission.canAskAgain);
       setLocationMessage('Permiso de ubicación denegado. Puedes buscar y seleccionar un origen manual.');
       return;
     }
-    if(!await Location.hasServicesEnabledAsync()) {
+    setLocationPermissionDenied(false);
+    setLocationPermissionCanAskAgain(true);
+    const servicesEnabled=await Location.hasServicesEnabledAsync();
+    setLocationServicesDisabled(!servicesEnabled);
+    if(!servicesEnabled) {
       if(version===pickupGeneration.current) setLocationMessage('GPS desactivado. Elige un origen manual o activa la ubicación.');
       return;
     }
@@ -68,13 +82,14 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
       new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('slow')),10_000);}),
     ]);
     if(version!==pickupGeneration.current) return;
+    setLocationServicesDisabled(false);
     if(!isPuertoRicoPoint(current.coords) || Date.now()-current.timestamp>30_000
       || current.timestamp>Date.now()+10_000 || !Number.isFinite(current.coords.accuracy)
       || current.coords.accuracy===null || current.coords.accuracy<0 || current.coords.accuracy>100) {
       setLocationMessage('No hay GPS preciso y reciente en Puerto Rico. Selecciona un origen manual.');
       return;
     }
-    setPickup({
+    setDraftOrigin({
       latitude: current.coords.latitude,
       longitude: current.coords.longitude,
       address:'Ubicación GPS seleccionada',
@@ -90,19 +105,19 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
       if(version!==pickupGeneration.current) return;
       const place=places[0];
       const address=[place?.name,place?.street,place?.city,place?.region].filter(Boolean).join(', ');
-      if(address) setPickup({latitude:current.coords.latitude,longitude:current.coords.longitude,address});
+      if(address) setDraftOrigin({latitude:current.coords.latitude,longitude:current.coords.longitude,address});
     } catch { /* Keep the real GPS point if reverse geocoding is unavailable. */ }
     } catch(error) {
       if(version===pickupGeneration.current) setLocationMessage(error instanceof Error && error.message==='slow'
         ? 'El GPS tarda demasiado. Selecciona un origen manual o reintenta.'
         : 'No pudimos leer el GPS. Puedes seleccionar un origen manual.');
     } finally {clearTimeout(timer);}
-  }, []);
+  }, [setDraftOrigin]);
   const choosePickup=useCallback((value:LocationValue|null)=>{
     ++pickupGeneration.current;
-    setPickup(value);
+    setDraftOrigin(value);
     setLocationMessage(value ? 'Origen elegido. Confirma la dirección antes de solicitar.' : 'Selecciona una sugerencia para confirmar el origen.');
-  },[]);
+  },[setDraftOrigin]);
 
   const refresh = useCallback(async () => {
     if (!userId || refreshInFlight.current) return;
@@ -136,7 +151,7 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
     if (!userId) return;
     let cancelled = false;
     setLoading(true);
-    void Promise.all([loadPickup(), refresh()]).finally(() => {
+    void refresh().finally(() => {
       if (!cancelled) setLoading(false);
     });
     const unsubscribe = subscribeToTrips(userId, 'pasajero', () => void refresh());
@@ -145,7 +160,7 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
       ++pickupGeneration.current;
       unsubscribe();
     };
-  }, [loadPickup, refresh, userId]);
+  }, [refresh, userId]);
 
 
   const requesting=useRef(false);
@@ -157,24 +172,60 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
       setError('Confirma origen, destino y una ruta reciente antes de solicitar el viaje.');
       return;
     }
+    if (quotesRequired() && !hasCurrentServerQuote(quote ?? null, pickup, destination)) {
+      setError('La cotización obligatoria no coincide o venció. Solicita otra antes de confirmar.');
+      return;
+    }
+    if (!submissionGate.current.tryStart()) {
+      setError('Esta solicitud ya se está enviando o su resultado aún se verifica. Revisa Viajes antes de volver a intentarlo.');
+      return;
+    }
     requesting.current=true;
     setActionLoading(true);
     setError('');
     try {
-    const result = await requestTrip(
-      userId,
-      destination.address,
-      { address: pickup.address, latitude: pickup.latitude, longitude: pickup.longitude },
-      { latitude: destination.latitude, longitude: destination.longitude },
-      quote,
-    );
-    if (result.error) {
-      handleError(result.error);
+      const result = await requestTrip(
+        userId,
+        destination.address,
+        { address: pickup.address, latitude: pickup.latitude, longitude: pickup.longitude },
+        { latitude: destination.latitude, longitude: destination.longitude },
+        quote,
+      );
+      if (result.error) {
+        const active = await getPassengerActiveTrip(userId);
+        if (active.data && isActiveTripStatus(active.data.status)) {
+          submissionGate.current.finish('committed');
+          setActiveTrip(active.data);
+          setError('');
+          return { ...result, data: active.data };
+        }
+        submissionGate.current.finish('retryable');
+        handleError(result.error);
+        return result;
+      }
+      if (!result.data) {
+        submissionGate.current.finish('uncertain');
+        setError('No se pudo verificar el resultado. Revisa Viajes; no vuelvas a enviar la solicitud todavía.');
+        return result;
+      }
+      submissionGate.current.finish('committed');
+      setActiveTrip(result.data);
       return result;
+    } catch (requestError) {
+      let activeTripResult: Awaited<ReturnType<typeof getPassengerActiveTrip>> | null = null;
+      try { activeTripResult = await getPassengerActiveTrip(userId); } catch { /* Keep uncertain lock. */ }
+      if (activeTripResult?.data && isActiveTripStatus(activeTripResult.data.status)) {
+        submissionGate.current.finish('committed');
+        setActiveTrip(activeTripResult.data);
+        return { data: activeTripResult.data, error: null };
+      }
+      submissionGate.current.finish('uncertain');
+      setError('No se pudo confirmar si la solicitud se guardó. Revisa Viajes antes de volver a intentarlo.');
+      return { data: null, error: requestError instanceof Error ? requestError.message : 'Resultado de solicitud incierto.' };
+    } finally {
+      requesting.current=false;
+      setActionLoading(false);
     }
-    setActiveTrip(result.data);
-    return result;
-    } finally {requesting.current=false;setActionLoading(false);}
   }, [activeTrip,handleError, pickup, userId]);
 
   const cancel = useCallback(async () => {
@@ -186,6 +237,7 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
       handleError(result.error);
       return;
     }
+    submissionGate.current.reset();
     setActiveTrip(null);
     void refresh();
   }, [activeTrip, handleError, refresh, userId]);
@@ -214,11 +266,16 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
     pickup,
     choosePickup,
     locationMessage,
+    locationPermissionDenied,
+    locationPermissionCanAskAgain,
+    locationServicesDisabled,
     retryLocation:loadPickup,
     driverLocation,
     driverPresence: presence,
     error,
+    clearError: () => setError(''),
     completion,
+    submissionUncertain: submissionGate.current.getState().uncertain,
     selectDestination,
     cancel,
     rate,

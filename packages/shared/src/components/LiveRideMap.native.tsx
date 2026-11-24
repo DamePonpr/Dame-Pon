@@ -21,6 +21,7 @@ interface LiveRideMapProps {
   route?:RoadRoute|null;
   routePoints?:{origin:RoadPoint;destination:RoadPoint}|null;
   cameraBottomPadding?:number;
+  onMapPress?: (point: RoadPoint) => void;
 }
 
 interface Coordinate {
@@ -65,7 +66,7 @@ function calculateBearing(previous: Coordinate, current: Coordinate) {
   return (bearing + 360) % 360;
 }
 
-export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation, driverVehicleColor,route,routePoints,cameraBottomPadding=32 }: LiveRideMapProps) {
+export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation, driverVehicleColor,route,routePoints,cameraBottomPadding=32,onMapPress }: LiveRideMapProps) {
   const colors = useColors();
   const cameraRef = useRef<CameraRef>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -121,6 +122,10 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
           setMapReady(true);
         }}
         onDidFailLoadingMap={() => setMapError(true)}
+        onPress={onMapPress ? (event) => {
+          const [longitude, latitude] = event.nativeEvent.lngLat;
+          onMapPress({ latitude, longitude });
+        } : undefined}
       >
         <Camera
           ref={cameraRef}
