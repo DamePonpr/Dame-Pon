@@ -165,10 +165,10 @@ Los resultados y capturas de ejecución se generan en `generated-artifacts/`; no
 | Elemento | Estado actual |
 | --- | --- |
 | Repositorio y base de trabajo | `DamePonpr/Dame-Pon`; el fetch actual confirmó `origin/main` en `101600c3eca8b621ab6820a79b76f3fcc3a402b0`, la misma base de esta rama. |
-| Rama de trabajo | `feat/passenger-trip-planner-20261122`. |
+| Rama de trabajo | [`feat/passenger-trip-planner-20261122`](https://github.com/DamePonpr/Dame-Pon/tree/feat/passenger-trip-planner-20261122), enviada a GitHub. |
 | Commit de implementación | `cfbb8bb2a99de0cbad3574db8150ca31733ce158`, 44 archivos. |
 | Commit del arnés y resultados | `d1baf5d5a5ea531472dc4e9ea49ad26b3c7b3707`; el cierre documental se añade después. |
-| Rama enviada y Pull Request | Pendientes. La comprobación de acceso a GitHub devolvió HTTP 401. Se inició la autenticación oficial de `gh` por dispositivo y sigue pendiente de completar; no se incluyen códigos temporales en este informe. |
+| Rama enviada y Pull Request | Autorización oficial completada como `DamePonpr`, con permiso de escritura verificado. Rama enviada y [PR #1](https://github.com/DamePonpr/Dame-Pon/pull/1) abierto en borrador hacia `main`. |
 | Incorporado a `main` | No. |
 | Incorporado al proyecto Replit | No. |
 
@@ -176,23 +176,23 @@ Una inspección de solo lectura de Replit del 1 de diciembre encontró su rama `
 
 La integración debe hacerse mediante Git conservando ambos historiales: publicar esta rama, revisar su PR y luego integrar en Replit sin `reset --hard`, force-push ni reemplazar `.replit`. La entrega incluye `/workspace/Dame-Pon-workflow.patch` y `/workspace/Dame-Pon-workflow.bundle`, generados desde la cabeza final de la rama, con el arnés y este informe. El parche se comprueba mediante `git apply --check` sobre la base limpia en `/workspace/Dame-Pon-patch-check`, y el bundle conserva los commits y la referencia de la rama. Un enlace a una rama local no cuenta como rama enviada.
 
-Para una integración revisable en Replit, primero se comprueba el estado del árbol y se conservan los cambios locales pendientes. Con el árbol limpio, se parte de su `main` actual, que contiene los cinco commits locales, y se crea una rama de integración. Una vez copiado el bundle final a Replit:
+Para una integración revisable en Replit, primero se comprueba el estado del árbol y se conservan los cambios locales pendientes. Con el árbol limpio, se parte de su `main` actual, que contiene los cinco commits locales, y se crea una rama de integración:
 
 ```sh
 git status --short
 git switch main
 git switch -c integrate/passenger-trip-planner-20261201
-git fetch /ruta/Dame-Pon-workflow.bundle feat/passenger-trip-planner-20261122
+git fetch origin feat/passenger-trip-planner-20261122
 git merge --no-ff FETCH_HEAD
 ```
 
-`/ruta/Dame-Pon-workflow.bundle` debe sustituirse por la ubicación del artefacto copiado. Cuando la rama esté publicada, el fetch equivalente será `git fetch origin feat/passenger-trip-planner-20261122`. El merge conserva los dos historiales; cualquier conflicto se resuelve manteniendo los cambios propios de Replit, incluida la exposición de puertos de `.replit`. Después se revisan el diff y las pruebas en esa rama. Estos pasos no actualizan `main`; su fusión queda pendiente de revisar la automatización de APK. El parche es una alternativa comprobada contra la base indicada, pero su aplicación directa sobre el `main` divergente de Replit necesita una nueva comprobación y no sustituye la integración de historiales.
+Como alternativa sin acceso al remoto, el fetch puede usar `/ruta/Dame-Pon-workflow.bundle` en lugar de `origin`, sustituyendo `/ruta` por la ubicación del artefacto copiado. El merge conserva los dos historiales; cualquier conflicto se resuelve manteniendo los cambios propios de Replit, incluida la exposición de puertos de `.replit`. Después se revisan el diff y las pruebas en esa rama. Estos pasos no actualizan `main`; su fusión queda pendiente de revisar la automatización de APK. El parche es una alternativa comprobada contra la base indicada, pero su aplicación directa sobre el `main` divergente de Replit necesita una nueva comprobación y no sustituye la integración de historiales.
 
 El repositorio tiene una automatización existente de APK al recibir cambios en `main`. Debe revisarse antes de fusionar para respetar la instrucción de no publicar nuevas APK todavía. Subir una rama de trabajo no actualiza las APK instaladas ni sincroniza Replit por sí solo.
 
 ## Pendientes materiales
 
-- Completar la autenticación a GitHub y publicar rama/PR, o incorporar el bundle entregado en una rama de integración; `main` y Replit siguen sin actualizarse.
+- Revisar el PR #1 e incorporar la rama en Replit preservando sus commits locales. `main` y Replit siguen sin actualizarse; no se ha fusionado el PR.
 - Probar el mapa GL, el panel, teclado y navegación en Android físico; no se publicará una APK durante esta entrega.
 - Ensayar las nuevas RPC/RLS con JWT reales en staging autorizado antes de aplicar/activar la logística. El SQL sigue sin aplicar.
 - Aprobar catálogo de limítrofes y límites municipales cuando se requiera exactitud administrativa.
