@@ -21,3 +21,4 @@
 - [OpenAPI codegen compatibility](openapi-codegen-compatibility.md) — match the consumer’s Zod major explicitly; avoid model names colliding with generated operation types.
 - [Local SQL verification](local-sql-fixtures.md) — use real enum semantics; run database-heavy suites serially, separate from concurrent builds.
 - [Expo UI test gates](expo-ui-test-gates.md) — inspect exported branches instead of trusting Expo environment overrides; normalize only disposable test bundles.
+- [Passenger workflow verification](passenger-workflow-verification.md) — use exported offline bundles and loopback-only synthetic services; never point UI checks at Supabase.

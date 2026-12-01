@@ -154,7 +154,7 @@ test('error ambiguo bloquea reintentos que podrían duplicar el viaje', () => {
   assert.equal(gate.getState().uncertain, true);
 });
 
-test('el pasajero no incluye controles de cobertura municipal y los flujos antiguos redirigen al borrador común', () => {
+test('el pasajero no incluye controles de cobertura y las rutas antiguas comparten el planificador', () => {
   const passengerScreens = [
     'artifacts/dame-pon-pasajero/components/PassengerBookingExperience.tsx',
     'artifacts/dame-pon-pasajero/components/PassengerHome.tsx',
@@ -167,7 +167,10 @@ test('el pasajero no incluye controles de cobertura municipal y los flujos antig
     'artifacts/dame-pon-pasajero/app/(root)/find-ride.tsx',
     'artifacts/dame-pon-pasajero/app/(root)/confirm-ride.tsx',
     'artifacts/dame-pon-pasajero/app/(root)/book-ride.tsx',
-  ]) assert.match(passengerApp(path), /LegacyBookingRedirect/);
+  ]) {
+    assert.match(passengerApp(path), /PassengerPlannerEntry/);
+    assert.doesNotMatch(passengerApp(path), /requestTrip|home\.selectDestination/);
+  }
 });
 
 test('la selección de dirección no crea viajes; solo la confirmación explícita llama al envío', () => {

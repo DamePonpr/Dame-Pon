@@ -110,16 +110,23 @@ test('confirmar solo ID y clave: propietario viene del token y expiración no cr
     assert.equal(d.calls.find(c=>c[0]==='quote_server_confirm')[1].p_actor,P);
   });
 });
-test('el flujo único exige cotización y las rutas antiguas no evitan el control al confirmar',()=>{
+test('las entradas comparten planificador y el camino central exige cotización cuando corresponde',()=>{
   const read=p=>readFileSync(new URL(p,root),'utf8');
-  const booking=read('artifacts/dame-pon-pasajero/components/PassengerBookingScreen.tsx');
-  assert.match(booking,/useFareQuote/);
-  assert.match(booking,/fare\.required\s*&&\s*!fare\.quote/);
-  assert.match(booking,/canConfirmPassengerBooking/);
-  for(const path of ['artifacts/dame-pon-pasajero/app/(root)/find-ride.tsx','artifacts/dame-pon-pasajero/app/(root)/confirm-ride.tsx','artifacts/dame-pon-pasajero/app/(root)/book-ride.tsx']) {
-    assert.match(read(path),/LegacyBookingRedirect/);
+  assert.match(read('artifacts/dame-pon-pasajero/components/PassengerHome.tsx'),/<PassengerTripPlanner/);
+  const planner=read('artifacts/dame-pon-pasajero/components/PassengerTripPlanner.tsx');
+  assert.match(planner,/useFareQuote\(/);
+  assert.match(planner,/validatePassengerTripPlan\(/);
+  assert.match(read('artifacts/dame-pon-pasajero/hooks/usePassengerHome.ts'),/validatePassengerTripPlan\(\{ \.\.\.snapshot, quotesRequired: quotesRequired\(\) \}\)/);
+  assert.match(read('packages/shared/src/lib/passengerTripPlan.ts'),/if \(plan\.quotesRequired\)[\s\S]*if \(!quote\) return fail\('quote_required'/);
+  for(const path of ['artifacts/dame-pon-pasajero/components/Payment.tsx',
+    ...['find-ride','confirm-ride','book-ride'].map(name=>`artifacts/dame-pon-pasajero/app/(root)/${name}.tsx`)]) {
+    assert.match(read(path),/PassengerPlannerEntry/);
+    assert.doesNotMatch(read(path),/requestTrip|\.from\(['"]trips['"]\)|confirmQuote/);
   }
-  assert.match(read('packages/shared/src/lib/rideService.ts'),/if\(quotesRequired\(\)\)/);
+  const service=read('packages/shared/src/lib/rideService.ts');
+  assert.match(service,/const required = quotesRequired\(\)/);
+  assert.match(service,/if \(required && \(!destination \|\| !quote \|\| !quoteMatches/);
+  assert.match(service,/if \(required\)[\s\S]*quoteApi\(['"]\/quotes\/confirm['"]/);
   assert.doesNotMatch(read('artifacts/dame-pon-pasajero/components/Payment.tsx'),/\$\{amount\}/);
   assert.doesNotMatch(read('artifacts/dame-pon-pasajero/components/Payment.tsx'),/requestTrip/);
   const sql=read('docs/phase4-drafts/001_quote_schema_and_rpc.sql');

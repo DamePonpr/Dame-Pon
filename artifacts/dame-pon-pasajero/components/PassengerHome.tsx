@@ -1,5 +1,4 @@
 import { Feather } from '@expo/vector-icons';
-import { router } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppButton } from '@workspace/dame-pon-shared/components/AppButton';
@@ -16,7 +15,8 @@ import { isActiveTripStatus } from '@workspace/dame-pon-shared/lib/rideService';
 import type { Profile } from '@workspace/dame-pon-shared/context/AuthContext';
 import { usePassengerHome } from '@/hooks/usePassengerHome';
 import { useLocationStore } from '@/store';
-import { usePassengerBookingDraft } from '@/store/passengerBooking';
+import { usePassengerTripPlan } from '@/store/passenger-trip-plan';
+import { PassengerTripPlanner } from './PassengerTripPlanner';
 
 export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: {
   profile: Profile;
@@ -28,16 +28,15 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
   const insets = useSafeAreaInsets();
   const home = usePassengerHome(userId, onSessionExpired);
   const points = tripRoutePoints(home.activeTrip);
-  const road = useRoadRoute(
-    `${userId}:${home.activeTrip?.id ?? 'home'}`,
-    points?.origin ?? null,
-    points?.destination ?? null,
-  );
+  const road = useRoadRoute(`${userId}:${home.activeTrip?.id ?? 'active-trip'}`,
+    points?.origin ?? null, points?.destination ?? null);
   const firstName = profile.full_name?.trim().split(' ')[0] || 'de nuevo';
 
   if (home.completion) {
     return <TripCompletionScreen trip={home.completion.trip} isDriver={false} onContinue={home.clearCompletion} />;
   }
+
+  if (!home.activeTrip) return <PassengerTripPlanner key={userId} userId={userId} profile={profile} home={home} onSignOut={onSignOut} />;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -53,7 +52,7 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
             accessibilityLabel="Cerrar sesión"
             testID="passenger-home-signout"
             onPress={() => {
-              usePassengerBookingDraft.getState().reset();
+              usePassengerTripPlan.getState().activate(null);
               useLocationStore.getState().resetLocations();
               onSignOut();
             }}
@@ -68,22 +67,10 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
           <Text style={[styles.title, { color: colors.foreground }]}>Hola, {firstName}</Text>
         </View>
 
-        {!home.activeTrip ? (
-          <View style={[styles.bookingCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.bookingTitle, { color: colors.foreground }]}>¿A dónde vas?</Text>
-            <Text style={[styles.bookingCaption, { color: colors.mutedForeground }]}>
-              Planifica tu viaje, revisa el recorrido y confirma únicamente cuando los datos estén listos.
-            </Text>
-            <AppButton
-              label="Planifica tu viaje"
-              testID="passenger-start-booking"
-              onPress={() => {
-                usePassengerBookingDraft.getState().setStage('home');
-                router.push('/(root)/booking');
-              }}
-            />
-          </View>
-        ) : (
+        <View style={{ paddingHorizontal: 20 }}><RoadRouteCard state={road} retry={road.retry} /></View>
+        {home.actionLoading ? <Text style={[styles.helper, { color: colors.mutedForeground }]}>Solicitando tu Pon…</Text> : null}
+        {home.error ? <Text style={[styles.error, { color: colors.destructive }]}>{home.error}</Text> : null}
+
           <View style={[styles.activeCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[styles.activeEyebrow, { color: colors.mutedForeground }]}>PON ACTIVO</Text>
             <Text style={[styles.activeTitle, { color: colors.foreground }]}>{tripStatus(home.activeTrip.status)}</Text>
@@ -102,9 +89,8 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
             ) : null}
             <AppButton label="Cancelar Pon" variant="secondary" onPress={home.cancel} loading={home.actionLoading} />
           </View>
-        )}
 
-        {home.activeTrip && isActiveTripStatus(home.activeTrip.status) ? (
+        {isActiveTripStatus(home.activeTrip.status) ? (
           <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={styles.sectionHeader}>
               <View style={{ flex: 1 }}>
@@ -170,6 +156,7 @@ const styles = StyleSheet.create({
   greeting: { paddingHorizontal: 20, marginTop: 25, marginBottom: 16 },
   eyebrow: { fontFamily: 'Jakarta-SemiBold', fontSize: 10, letterSpacing: 1.4 },
   title: { fontFamily: 'Jakarta-Bold', fontSize: 27, marginTop: 6 },
+  helper: { paddingHorizontal: 20, marginTop: 8, fontFamily: 'Jakarta', fontSize: 13 },
   bookingCard: { marginHorizontal: 20, borderRadius: 22, borderWidth: 1, padding: 18, gap: 9 },
   bookingTitle: { fontFamily: 'Jakarta-Bold', fontSize: 23 },
   bookingCaption: { fontFamily: 'Jakarta', fontSize: 13, lineHeight: 19, marginBottom: 4 },

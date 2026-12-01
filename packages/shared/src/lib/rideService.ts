@@ -148,7 +148,7 @@ export interface TripParticipantDetails {
 interface ServiceResult<T> {
   data: T | null;
   error: string | null;
-  errorCode?: 'quote_expired' | 'request_committed_read_failed';
+  errorCode?: 'quote_expired' | 'request_committed_read_failed' | 'request_uncertain' | 'request_conflict';
 }
 
 interface SupabaseErrorLike {
@@ -682,118 +682,140 @@ export async function updateDriverLocation(
   return { data: true, error: null };
 }
 
+// The UI retains this UUID until the outcome is known. PostgreSQL's existing
+// primary key is the final arbiter across double taps, retries and processes.
+export interface PassengerRequestOptions {
+  requestId?: string;
+  vehicleType?: VehicleType;
+  idempotencyKey?: string;
+}
+const passengerRequests = new Map<string, { fingerprint: string; pending: Promise<ServiceResult<Trip>> | null }>();
+const uncertainTrip = (): ServiceResult<Trip> => ({ data: null, errorCode: 'request_uncertain',
+  error: 'La respuesta quedó pendiente. Comprueba la misma solicitud antes de intentar otra.' });
+const conflictingTrip = (): ServiceResult<Trip> => ({ data: null, errorCode: 'request_conflict',
+  error: 'Esta solicitud ya tiene otros datos. Comprueba el viaje original antes de continuar.' });
+
 export async function requestTrip(
   passengerId: string,
   dropoffAddress: string,
-  pickup: {
-    address: string;
-    latitude: number;
-    longitude: number;
-  },
-  destination?: {
-    latitude: number;
-    longitude: number;
-  },
-  quote?: FareQuote|null,
-  options?: {
-    vehicleType?: VehicleType;
-    idempotencyKey?: string;
-  },
+  pickup: { address: string; latitude: number; longitude: number },
+  destination?: { latitude: number; longitude: number },
+  quote?: FareQuote | null,
+  options?: PassengerRequestOptions,
 ): Promise<ServiceResult<Trip>> {
-  if(quotesRequired()) {
-    if(!destination||!quote||!quoteMatches(quote,pickup,{...destination,address:dropoffAddress.trim()}))
-      return {data:null,error:'Cotización no disponible. Confirma una cotización válida del servidor.'};
-    if (options?.vehicleType && quote.vehicleType !== options.vehicleType) {
-      return {data:null,error:'La cotización no corresponde a la categoría seleccionada.'};
-    }
-    try {
-      const confirmation=await quoteApi('/quotes/confirm',{quoteId:quote.id,idempotencyKey:quote.id});
-      const stored=await supabase.from('passenger_trips').select(PASSENGER_TRIP_COLUMNS).eq('id',confirmation.tripId).single();
-      if(stored.error) return {
-        data:null,
-        error:`${toUserMessage(stored.error,'request-trip')}\n\nLa confirmación ya se guardó; no vuelvas a enviarla hasta revisar Viajes.`,
-        errorCode:'request_committed_read_failed',
-      };
-      return {data:stored.data as Trip,error:null};
-    } catch(error) {return {data:null,error:error instanceof Error?error.message:'Cotización no disponible.',
-      ...(error&&typeof error==='object'&&'code' in error&&error.code==='quote_expired'?{errorCode:'quote_expired' as const}:{})};}
+  if (!passengerId || !pickup || !Number.isFinite(pickup.latitude) || !Number.isFinite(pickup.longitude)) {
+    return { data: null, error: 'Necesitamos una ubicación válida antes de solicitar el viaje.' };
   }
-  if (!Number.isFinite(pickup.latitude) || !Number.isFinite(pickup.longitude)) {
-    return {
-      data: null,
-      error: 'Necesitamos una ubicación válida antes de solicitar el viaje.',
+  if (options?.requestId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(options.requestId)) {
+    return { data: null, error: 'La identificación de esta solicitud no es válida.' };
+  }
+  if (options?.vehicleType && (!destination || !VEHICLE_TYPES.includes(options.vehicleType)
+    || !options.idempotencyKey || options.idempotencyKey.length < 20 || options.idempotencyKey.length > 128)) {
+    return { data: null, error: 'La categoría o la clave de confirmación no es válida.' };
+  }
+  const required = quotesRequired();
+  if (required && (!destination || !quote || !quoteMatches(quote, pickup, { ...destination, address: dropoffAddress.trim() }))) {
+    return { data: null, error: 'Cotización no disponible. Confirma una cotización válida del servidor.' };
+  }
+  const expected = { passenger_id: passengerId, pickup_address: pickup.address.trim(),
+    pickup_lat: pickup.latitude, pickup_lng: pickup.longitude, dropoff_address: dropoffAddress.trim(),
+    dropoff_lat: destination?.latitude ?? null, dropoff_lng: destination?.longitude ?? null };
+  const matches = (trip: Trip) => trip.passenger_id === passengerId
+    && trip.pickup_address === expected.pickup_address && trip.dropoff_address === expected.dropoff_address
+    && trip.pickup_lat === expected.pickup_lat && trip.pickup_lng === expected.pickup_lng
+    && trip.dropoff_lat === expected.dropoff_lat && trip.dropoff_lng === expected.dropoff_lng;
+  const operationId = required ? quote!.id : options?.idempotencyKey ?? options?.requestId;
+  const key = operationId ? `${passengerId}:${required ? 'quote' : options?.vehicleType ? 'availability' : 'legacy'}:${operationId}` : null;
+  const fingerprint = JSON.stringify(expected);
+  const previous = key ? passengerRequests.get(key) : null;
+  if (previous && previous.fingerprint !== fingerprint) return conflictingTrip();
+  if (previous?.pending) return previous.pending;
+
+  const perform = async (): Promise<ServiceResult<Trip>> => {
+    const read = async (id: string) => supabase.from('passenger_trips').select(PASSENGER_TRIP_COLUMNS)
+      .eq('id', id).eq('passenger_id', passengerId).maybeSingle();
+    const recover = async (id: string): Promise<ServiceResult<Trip> | null> => {
+      const result = await read(id);
+      if (result.error) return uncertainTrip();
+      if (!result.data) return null;
+      return matches(result.data as Trip) ? { data: result.data as Trip, error: null } : conflictingTrip();
     };
-  }
-
-  if (options?.vehicleType) {
-    if (!destination
-      || !VEHICLE_TYPES.includes(options.vehicleType)
-      || !options.idempotencyKey
-      || options.idempotencyKey.length < 20
-      || options.idempotencyKey.length > 128) {
-      return { data: null, error: 'La categoría o la clave de confirmación no es válida.' };
+    try {
+      if (required) {
+        // Local expiry is deliberately not checked here: the original quote ID
+        // can recover a committed confirmation even after its local deadline.
+        const confirmation = await quoteApi('/quotes/confirm', { quoteId: quote!.id, idempotencyKey: quote!.id });
+        if (typeof confirmation?.tripId !== 'string') return uncertainTrip();
+        return await recover(confirmation.tripId) ?? uncertainTrip();
+      }
+      if (options?.vehicleType) {
+        const dispatchResult = await supabase.rpc('request_trip_with_availability', {
+          p_request_key: options.idempotencyKey,
+          p_pickup_address: pickup.address.trim(),
+          p_pickup_lat: pickup.latitude,
+          p_pickup_lng: pickup.longitude,
+          p_dropoff_address: dropoffAddress.trim(),
+          p_dropoff_lat: destination!.latitude,
+          p_dropoff_lng: destination!.longitude,
+          p_vehicle_type: options.vehicleType,
+        });
+        if (dispatchResult.error) {
+          if (dispatchResult.status >= 500 || String(dispatchResult.error.code ?? '').startsWith('08')) return uncertainTrip();
+          return serviceError('request-trip', dispatchResult.error);
+        }
+        const tripId = typeof dispatchResult.data === 'string' ? dispatchResult.data : null;
+        if (!tripId) return uncertainTrip();
+        const stored = await recover(tripId);
+        if (stored) return stored;
+        return { data: null, errorCode: 'request_committed_read_failed',
+          error: 'La confirmación se guardó, pero no pudimos leer el viaje. Revisa Viajes antes de volver a intentar.' };
+      }
+      if (options?.requestId) {
+        const recovered = await recover(options.requestId);
+        if (recovered) return recovered;
+      }
+      const result = await supabase.from('trips').insert({
+        ...(options?.requestId ? { id: options.requestId } : {}),
+        ...expected, passenger_pin: generatePassengerPin(),
+      }).select(TRIP_COLUMNS).single();
+      if (result.error) {
+        const code = result.error.code;
+        // Permission/schema/constraint errors are final. Never retry an INSERT
+        // without its id to work around an ACL or RLS refusal.
+        if (code && code !== '23505' && !String(code).startsWith('08') && result.status < 500) {
+          return serviceError('request-trip', result.error);
+        }
+        if (options?.requestId) return await recover(options.requestId) ?? uncertainTrip();
+        return uncertainTrip();
+      }
+      if (!result.data?.id) return uncertainTrip();
+      return await recover(result.data.id) ?? uncertainTrip();
+    } catch (error) {
+      if (required && error && typeof error === 'object' && 'code' in error && error.code === 'quote_expired') {
+        return { data: null, errorCode: 'quote_expired', error: 'La cotización venció. Solicita otra.' };
+      }
+      // Transport exceptions cannot prove the write did not commit.
+      if (!required && options?.requestId && !options.vehicleType) {
+        try { return await recover(options.requestId) ?? uncertainTrip(); } catch { /* Keep the original intent. */ }
+      }
+      return uncertainTrip();
     }
-    const dispatchResult = await supabase.rpc('request_trip_with_availability', {
-      p_request_key: options.idempotencyKey,
-      p_pickup_address: pickup.address.trim(),
-      p_pickup_lat: pickup.latitude,
-      p_pickup_lng: pickup.longitude,
-      p_dropoff_address: dropoffAddress.trim(),
-      p_dropoff_lat: destination.latitude,
-      p_dropoff_lng: destination.longitude,
-      p_vehicle_type: options.vehicleType,
-    });
-    if (dispatchResult.error) return serviceError('request-trip', dispatchResult.error);
-    const tripId = typeof dispatchResult.data === 'string'
-      ? dispatchResult.data
-      : null;
-    if (!tripId) {
-      return { data: null, error: 'El servidor no confirmó el identificador del viaje.' };
+  };
+  if (!key) return perform(); // Compatibility for earlier non-planner callers.
+  const record = previous ?? { fingerprint, pending: null };
+  // Defer execution until the synchronous lock is published to other callers.
+  const pending = Promise.resolve().then(perform);
+  record.pending = pending;
+  passengerRequests.set(key, record);
+  try { return await pending; }
+  finally {
+    if (record.pending === pending) record.pending = null;
+    // Bound memory without evicting live confirmations.
+    if (passengerRequests.size > 1024) for (const [oldKey, old] of passengerRequests) {
+      if (!old.pending && oldKey !== key) { passengerRequests.delete(oldKey); break; }
     }
-    const stored = await supabase.from('passenger_trips')
-      .select(PASSENGER_TRIP_COLUMNS)
-      .eq('id', tripId)
-      .single();
-    if (stored.error) {
-      return {
-        data: null,
-        error: `${toUserMessage(stored.error, 'request-trip')}\n\nLa confirmación ya se guardó; no vuelvas a enviarla hasta revisar Viajes.`,
-        errorCode: 'request_committed_read_failed',
-      };
-    }
-    return { data: stored.data as Trip, error: null };
   }
 
-  const result = await supabase
-    .from('trips')
-    .insert({
-      passenger_id: passengerId,
-      passenger_pin: generatePassengerPin(),
-      pickup_address: pickup.address,
-      pickup_lat: pickup.latitude,
-      pickup_lng: pickup.longitude,
-      dropoff_address: dropoffAddress.trim(),
-      dropoff_lat: destination?.latitude ?? null,
-      dropoff_lng: destination?.longitude ?? null,
-    })
-    .select(TRIP_COLUMNS)
-    .single();
-
-  if (result.error) {
-    return serviceError('request-trip', result.error);
-  }
-
-  const passengerResult = await supabase
-    .from('passenger_trips')
-    .select(PASSENGER_TRIP_COLUMNS)
-    .eq('id', result.data.id)
-    .single();
-
-  if (passengerResult.error) {
-    return serviceError('request-trip', passengerResult.error);
-  }
-
-  return { data: passengerResult.data as Trip, error: null };
 }
 
 export async function getPassengerActiveTrip(passengerId: string): Promise<ServiceResult<Trip>> {

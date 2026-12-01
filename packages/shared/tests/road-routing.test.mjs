@@ -183,9 +183,12 @@ test('conductor usa extremos del viaje, no ubicación privada/GPS como origen im
   const api=readFileSync(new URL('../src/lib/rideService.ts',import.meta.url),'utf8');
   const insert=api.slice(api.indexOf('export async function requestTrip('),api.indexOf('export async function getPassengerActiveTrip('));
   assert.doesNotMatch(insert,/durationSeconds|distanceMeters|route_geometry|fare_estimate\s*:/);
-  const passenger=readFileSync(new URL('../../../artifacts/dame-pon-pasajero/components/PassengerBookingScreen.tsx',import.meta.url),'utf8');
-  assert.match(passenger,/handlePress=\{\(value\)\s*=>/);
-  assert.match(readFileSync(new URL('../../../artifacts/dame-pon-pasajero/components/PassengerBookingExperience.tsx',import.meta.url),'utf8'),/Confirmar solicitud/);
+  const passenger=readFileSync(new URL('../../../artifacts/dame-pon-pasajero/components/PassengerHome.tsx',import.meta.url),'utf8');
+  assert.match(passenger,/<PassengerTripPlanner/);
+  const planner=readFileSync(new URL('../../../artifacts/dame-pon-pasajero/components/PassengerTripPlanner.tsx',import.meta.url),'utf8');
+  assert.match(planner,/useRoadRoute\(/);
+  assert.match(planner,/Confirmar y solicitar Dame Pon/);
+  assert.match(planner,/home\.confirmTrip\(snapshot, recovering\)/);
   const native=readFileSync(new URL('../src/components/LiveRideMap.native.tsx',import.meta.url),'utf8');
   assert.match(native,/GeoJSONSource[\s\S]*LineString[\s\S]*route\.coordinates/);
   assert.match(native,/fitBounds\(getBounds\(locations\)/);

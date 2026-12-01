@@ -1,5 +1,2 @@
-import { LegacyBookingRedirect } from '@/components/LegacyBookingRedirect';
-
-export default function ConfirmRide() {
-  return <LegacyBookingRedirect />;
-}
+// Existing deep links enter the same validated planner; no request action here.
+export { PassengerPlannerEntry as default } from '@/components/PassengerPlannerEntry';
