@@ -1,25 +1,20 @@
 import { Feather } from '@expo/vector-icons';
-import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BrandMark } from '@workspace/dame-pon-shared/components/BrandMark';
 import { AppButton } from '@workspace/dame-pon-shared/components/AppButton';
-import GoogleTextInput from '@workspace/dame-pon-shared/components/GoogleTextInput';
 import { LiveRideMap } from '@workspace/dame-pon-shared/components/LiveRideMap';
 import { RideCard } from '@workspace/dame-pon-shared/components/RideCard';
 import { TripCompletionScreen } from '@workspace/dame-pon-shared/components/TripCompletionScreen';
-import { icons } from '@workspace/dame-pon-shared/constants';
 import { useColors } from '@workspace/dame-pon-shared/hooks/useColors';
 import { usePassengerHome } from '@/hooks/usePassengerHome';
 import { isActiveTripStatus } from '@workspace/dame-pon-shared/lib/rideService';
 import type { Profile } from '@workspace/dame-pon-shared/context/AuthContext';
-import type { LocationValue } from '@workspace/dame-pon-shared/types/type';
 import { useRoadRoute } from '@workspace/dame-pon-shared/hooks/useRoadRoute';
 import { isPuertoRicoPoint, tripRoutePoints } from '@workspace/dame-pon-shared/lib/roadRouting';
 import { RoadRouteCard } from '@workspace/dame-pon-shared/components/RoadRouteCard';
-import { useFareQuote } from '@workspace/dame-pon-shared/hooks/useFareQuote';
-import { FareQuoteCard } from '@workspace/dame-pon-shared/components/FareQuoteCard';
 import { TripFareSummary } from '@workspace/dame-pon-shared/components/TripFareSummary';
+import { PassengerTripPlanner } from './PassengerTripPlanner';
 
 export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: {
   profile: Profile;
@@ -30,17 +25,17 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const home = usePassengerHome(userId, onSessionExpired);
-  const [destination, setDestination] = useState<LocationValue | null>(null);
   const tripPoints=tripRoutePoints(home.activeTrip);
-  const origin=tripPoints?.origin ?? home.pickup;
-  const target=tripPoints?.destination ?? destination;
+  const origin=tripPoints?.origin ?? null;
+  const target=tripPoints?.destination ?? null;
   const road=useRoadRoute(`${userId}:${home.activeTrip?.id??'draft'}`,origin,target);
-  const fare=useFareQuote(userId,home.pickup,destination,!home.activeTrip&&!home.completion);
   const firstName = profile.full_name?.trim().split(' ')[0] || 'de nuevo';
 
   if (home.completion) {
     return <TripCompletionScreen trip={home.completion.trip} isDriver={false} onContinue={home.clearCompletion} />;
   }
+
+  if (!home.activeTrip) return <PassengerTripPlanner key={userId} userId={userId} profile={profile} home={home} onSignOut={onSignOut} />;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -60,29 +55,7 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
           <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>¿A dónde vas hoy?</Text>
         </View>
 
-        {!home.activeTrip ? <View style={{gap:8,paddingHorizontal:20}}>
-        <Text style={[styles.sectionCaption,{color:colors.mutedForeground}]}>
-          Confirma dos puntos concretos. Las búsquedas se envían a Photon y los extremos de la ruta a OSRM/FOSSGIS.
-        </Text>
-        <GoogleTextInput placeholder="Buscar origen en Puerto Rico" initialLocation={home.pickup?.address}
-          handlePress={home.choosePickup} onSelectionCleared={()=>home.choosePickup(null)}/>
-        <Text style={[styles.sectionCaption,{color:colors.mutedForeground}]}>{home.locationMessage}</Text>
-        <AppButton label="Usar mi GPS como origen" variant="secondary" onPress={home.retryLocation}/>
-        <GoogleTextInput
-          placeholder="Buscar destino en Puerto Rico"
-          icon={icons.search}
-          initialLocation={destination?.address}
-          handlePress={setDestination}
-          onSelectionCleared={()=>setDestination(null)}
-          textInputBackgroundColor={colors.card}
-        />
-        <RoadRouteCard state={road} retry={road.retry}/>
-        <FareQuoteCard fare={fare}/>
-        <AppButton label="Confirmar y solicitar Pon" testID="confirm-road-trip"
-          disabled={road.status!=='ready'||!destination||!home.pickup||(fare.required&&!fare.quote)} loading={home.actionLoading}
-          onPress={()=>{if(destination) void home.selectDestination(destination,road.route,fare.quote)
-            .then(result=>{if(result?.errorCode==='quote_expired')fare.invalidate();});}}/>
-        </View> : <View style={{paddingHorizontal:20}}><RoadRouteCard state={road} retry={road.retry}/></View>}
+        <View style={{paddingHorizontal:20}}><RoadRouteCard state={road} retry={road.retry}/></View>
         {home.actionLoading ? <Text style={[styles.helper, { color: colors.mutedForeground }]}>Solicitando tu Pon…</Text> : null}
         {home.error ? <Text style={[styles.error, { color: colors.destructive }]}>{home.error}</Text> : null}
 

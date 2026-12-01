@@ -30,12 +30,13 @@ export function useFareQuote(userId:string,origin:QuotePoint|null,destination:Qu
   const current=state.key===key?state:null;
   const expired=!!current?.quote&&Math.max(clock,monotonic())>=current.until;
   return {required,quote:!expired?current?.quote??null:null,
+    quoteValidUntil:current?.quote ? Date.now()+Math.max(0,current.until-monotonic()) : null,
     loading:required?current?.loading??!!(origin&&destination):false,
     message:!required?'Sin cotización comercial en la app. No se realiza ningún cobro.'
       :expired?'La cotización venció. Solicita una nueva.':current?.message??'Preparando cotización…',
     retry:()=>setAttempt(n=>n+1),
     // Only definitive server expiry invalidates. A lost response must retain the
     // quote/key so retry can recover the same already-created trip.
-    invalidate:()=>setState(previous=>previous.key===key?{...previous,quote:null,until:0,
+    invalidate:(quoteId?:string)=>setState(previous=>(quoteId ? previous.quote?.id===quoteId : previous.key===key)?{...previous,quote:null,until:0,
       message:'La cotización venció. Solicita una nueva.',loading:false}:previous)};
 }

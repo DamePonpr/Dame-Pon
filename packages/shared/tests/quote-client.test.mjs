@@ -26,15 +26,15 @@ function client(fetcher){
 test('confirmación rechazada por vencimiento conserva código para bloquear UI hasta nueva cotización',async()=>{
  const c=client(async()=>Response.json({code:'quote_expired'},{status:409}));
  await assert.rejects(()=>c.quotes.quoteApi('/quotes/confirm',{}),e=>e.code==='quote_expired');
- const r=await c.service.requestTrip('fixture','Destino',{address:'Origen'}, {latitude:18.4,longitude:-66.1},{id:'fixture-quote'});
+ const r=await c.service.requestTrip('fixture','Destino',{address:'Origen',latitude:18.45,longitude:-66.1}, {latitude:18.4,longitude:-66.1},{id:'fixture-quote'});
  assert.equal(r.errorCode,'quote_expired');assert.match(r.error,/venció/);assert.equal(r.data,null);
 });
 test('pérdida de respuesta NO invalida la cotización: reintento conserva la misma clave idempotente',async()=>{
  const bodies=[];
  const c=client(async(url,request)=>{bodies.push(JSON.parse(request.body));throw new TypeError('SIMULATED response lost');});
  for(let n=0;n<2;n++){
-  const r=await c.service.requestTrip('fixture','Destino',{address:'Origen'},{latitude:18.4,longitude:-66.1},{id:'same-quote'});
-  assert.equal(r.errorCode,undefined);assert.match(r.error,/conectar/);
+  const r=await c.service.requestTrip('fixture','Destino',{address:'Origen',latitude:18.45,longitude:-66.1},{latitude:18.4,longitude:-66.1},{id:'same-quote'});
+  assert.equal(r.errorCode,'request_uncertain');assert.match(r.error,/pendiente/);
  }
  assert.deepEqual(bodies,[{quoteId:'same-quote',idempotencyKey:'same-quote'},{quoteId:'same-quote',idempotencyKey:'same-quote'}]);
 });

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Location from 'expo-location';
 import { useAssignedDriverPresence } from './useAssignedDriverPresence';
 import type { LocationValue } from '@workspace/dame-pon-shared/types/type';
-import { isPuertoRicoPoint, routeMatches, type RoadRoute } from '@workspace/dame-pon-shared/lib/roadRouting';
-import type { FareQuote } from '@workspace/dame-pon-shared/lib/quotePolicy';
+import { isPuertoRicoPoint } from '@workspace/dame-pon-shared/lib/roadRouting';
+import { validatePassengerTripPlan } from '@workspace/dame-pon-shared/lib/passengerTripPlan';
+import { quotesRequired } from '@workspace/dame-pon-shared/lib/quoteClient';
+import type { PassengerRequestSnapshot } from '../lib/passenger-trip-draft';
 import {
   cancelTrip,
   getPassengerActiveTrip,
@@ -34,11 +36,30 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
   const [pickup, setPickup] = useState<LocationValue | null>(null);
   const [locationMessage,setLocationMessage] = useState('');
   const pickupGeneration=useRef(0);
-  const presence = useAssignedDriverPresence(userId, activeTrip);
+  const presence = useAssignedDriverPresence(userId, activeTrip?.passenger_id === userId ? activeTrip : null);
   const driverLocation = presence.location;
   const [error, setError] = useState('');
   const [completion, setCompletion] = useState<CompletionState | null>(null);
-  const refreshInFlight = useRef(false);
+  const [tripLoadReady, setTripLoadReady] = useState(false);
+  const actor = useRef({ id: userId, epoch: 0 });
+  const owner = useRef(userId);
+  const activeTripRef = useRef<Trip | null>(null);
+  const readyRef = useRef(false);
+  const mutation = useRef<object | null>(null);
+  const dataVersion = useRef(0);
+  const refreshInFlight = useRef<object | null>(null);
+  if (actor.current.id !== userId) {
+    actor.current = { id: userId, epoch: actor.current.epoch + 1 };
+    activeTripRef.current = null;
+    readyRef.current = false;
+    mutation.current = null;
+    refreshInFlight.current = null;
+    ++dataVersion.current;
+    ++pickupGeneration.current;
+  }
+  const scoped = owner.current === userId;
+  const currentActor = (token: typeof actor.current) => actor.current === token;
+
 
   const handleError = useCallback((message: string) => {
     if (isLikelySessionError(message)) {
@@ -49,25 +70,30 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
   }, [onSessionExpired]);
 
   const loadPickup = useCallback(async () => {
+    const token = actor.current;
+    if (!userId || token.id !== userId) return;
     const version=++pickupGeneration.current;
+    const gpsCurrent = () => actor.current === token && version === pickupGeneration.current;
     let timer:ReturnType<typeof setTimeout>|undefined;
     try {
     setLocationMessage('Leyendo GPS para el origen… También puedes elegirlo manualmente.');
     const permission = await Location.requestForegroundPermissionsAsync();
-    if(version!==pickupGeneration.current) return;
+    if(!gpsCurrent()) return;
     if (permission.status !== 'granted') {
       setLocationMessage('Permiso de ubicación denegado. Puedes buscar y seleccionar un origen manual.');
       return;
     }
-    if(!await Location.hasServicesEnabledAsync()) {
-      if(version===pickupGeneration.current) setLocationMessage('GPS desactivado. Elige un origen manual o activa la ubicación.');
+    const enabled = await Location.hasServicesEnabledAsync();
+    if (!gpsCurrent()) return;
+    if(!enabled) {
+      setLocationMessage('GPS desactivado. Elige un origen manual o activa la ubicación.');
       return;
     }
     const current=await Promise.race([
       Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced}),
       new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('slow')),10_000);}),
     ]);
-    if(version!==pickupGeneration.current) return;
+    if(!gpsCurrent()) return;
     if(!isPuertoRicoPoint(current.coords) || Date.now()-current.timestamp>30_000
       || current.timestamp>Date.now()+10_000 || !Number.isFinite(current.coords.accuracy)
       || current.coords.accuracy===null || current.coords.accuracy<0 || current.coords.accuracy>100) {
@@ -87,139 +113,166 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
         Location.reverseGeocodeAsync({latitude:current.coords.latitude,longitude:current.coords.longitude}),
         new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('label timeout')),3_000);}),
       ]);
-      if(version!==pickupGeneration.current) return;
+      if(!gpsCurrent()) return;
       const place=places[0];
       const address=[place?.name,place?.street,place?.city,place?.region].filter(Boolean).join(', ');
       if(address) setPickup({latitude:current.coords.latitude,longitude:current.coords.longitude,address});
     } catch { /* Keep the real GPS point if reverse geocoding is unavailable. */ }
     } catch(error) {
-      if(version===pickupGeneration.current) setLocationMessage(error instanceof Error && error.message==='slow'
+      if(gpsCurrent()) setLocationMessage(error instanceof Error && error.message==='slow'
         ? 'El GPS tarda demasiado. Selecciona un origen manual o reintenta.'
         : 'No pudimos leer el GPS. Puedes seleccionar un origen manual.');
     } finally {clearTimeout(timer);}
-  }, []);
+  }, [userId]);
   const choosePickup=useCallback((value:LocationValue|null)=>{
+    if (actor.current.id !== userId) return;
     ++pickupGeneration.current;
     setPickup(value);
     setLocationMessage(value ? 'Origen elegido. Confirma la dirección antes de solicitar.' : 'Selecciona una sugerencia para confirmar el origen.');
-  },[]);
+  },[userId]);
 
   const refresh = useCallback(async () => {
-    if (!userId || refreshInFlight.current) return;
-    refreshInFlight.current = true;
-    setError('');
+    const token = actor.current;
+    if (!userId || token.id !== userId || refreshInFlight.current) return;
+    const readToken = {}, version = dataVersion.current;
+    refreshInFlight.current = readToken;
+    const current = () => currentActor(token) && version === dataVersion.current;
     try {
       const [tripResult, historyResult] = await Promise.all([
-        getPassengerActiveTrip(userId),
-        getTripHistory(userId, 'pasajero'),
+        getPassengerActiveTrip(userId), getTripHistory(userId, 'pasajero'),
       ]);
-      if (tripResult.error) handleError(tripResult.error);
-      if (historyResult.error) handleError(historyResult.error);
-       const activeTrip = tripResult.data && isActiveTripStatus(tripResult.data.status)
-         ? tripResult.data
-         : null;
-       setActiveTrip(activeTrip);
-      setHistory(historyResult.data ?? []);
-       if (activeTrip?.driver_id) {
-         const details = await getTripParticipantDetails(activeTrip.id);
-        setParticipantDetails(details.data);
+      if (!current()) return;
+      if (tripResult.error) {
+        readyRef.current = false; setTripLoadReady(false); handleError(tripResult.error);
       } else {
-        setParticipantDetails(null);
+        const trip = tripResult.data && isActiveTripStatus(tripResult.data.status) ? tripResult.data : null;
+        activeTripRef.current = trip; setActiveTrip(trip);
+        readyRef.current = true; setTripLoadReady(true);
+        if (trip?.driver_id) {
+          const details = await getTripParticipantDetails(trip.id);
+          if (!current()) return;
+          setParticipantDetails(details.data);
+        } else setParticipantDetails(null);
       }
+      if (!current()) return;
+      if (historyResult.error) handleError(historyResult.error);
+      else setHistory(historyResult.data ?? []);
+    } catch {
+      if (current()) { readyRef.current = false; setTripLoadReady(false); setError('No pudimos comprobar tu viaje activo. Reintenta la conexión.'); }
     } finally {
-      refreshInFlight.current = false;
-      setLoading(false);
+      if (refreshInFlight.current === readToken) refreshInFlight.current = null;
+      if (currentActor(token)) setLoading(false);
     }
   }, [handleError, userId]);
 
   useEffect(() => {
+    if (actor.current.id !== userId) actor.current = { id: userId, epoch: actor.current.epoch + 1 };
+    const token = actor.current;
+    owner.current = userId;
+    ++dataVersion.current;
+    activeTripRef.current = null; readyRef.current = false;
+    mutation.current = null; refreshInFlight.current = null;
+    setActiveTrip(null); setParticipantDetails(null); setHistory([]); setCompletion(null);
+    setPickup(null); setLocationMessage(''); setError(''); setActionLoading(false);
+    setTripLoadReady(false); setLoading(!!userId);
     if (!userId) return;
-    let cancelled = false;
-    setLoading(true);
-    void Promise.all([loadPickup(), refresh()]).finally(() => {
-      if (!cancelled) setLoading(false);
-    });
+    void loadPickup(); void refresh();
     const unsubscribe = subscribeToTrips(userId, 'pasajero', () => void refresh());
     return () => {
-      cancelled = true;
       ++pickupGeneration.current;
+      if (currentActor(token)) actor.current = { id: undefined, epoch: token.epoch + 1 };
       unsubscribe();
     };
-  }, [loadPickup, refresh, userId]);
+    // Only an account transition resets a passenger's session state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
-
-  const requesting=useRef(false);
-  const selectDestination = useCallback(async (destination: LocationValue, route:RoadRoute|null,quote?:FareQuote|null) => {
-    if (!userId) return;
-    if(activeTrip || requesting.current) return;
-    if (!pickup || !isPuertoRicoPoint(pickup) || !isPuertoRicoPoint(destination)
-      || !routeMatches(route,pickup,destination) || !route || Date.now()-route.calculatedAt>=5*60_000) {
-      setError('Confirma origen, destino y una ruta reciente antes de solicitar el viaje.');
-      return;
+  const confirmTrip = useCallback(async (snapshot: PassengerRequestSnapshot, recovering = false) => {
+    const token = actor.current;
+    if (!userId || token.id !== userId || snapshot.userId !== userId || mutation.current) return;
+    if (!readyRef.current) { setError('Comprueba tu viaje activo antes de confirmar.'); return; }
+    if (activeTripRef.current) return { data: activeTripRef.current, error: null };
+    if (!recovering) {
+      const validity = validatePassengerTripPlan({ ...snapshot, quotesRequired: quotesRequired() });
+      if (!validity.ready) { setError(validity.error ?? 'Revisa los datos del viaje.'); return { data: null, error: validity.error ?? 'Revisa los datos del viaje.' }; }
     }
-    requesting.current=true;
-    setActionLoading(true);
-    setError('');
+    const lock = {};
+    mutation.current = lock; ++dataVersion.current;
+    setActionLoading(true); setError('');
     try {
-    const result = await requestTrip(
-      userId,
-      destination.address,
-      { address: pickup.address, latitude: pickup.latitude, longitude: pickup.longitude },
-      { latitude: destination.latitude, longitude: destination.longitude },
-      quote,
-    );
-    if (result.error) {
-      handleError(result.error);
+      const result = await requestTrip(userId, snapshot.destination.address,
+        snapshot.origin, snapshot.destination, snapshot.quote, { requestId: snapshot.requestId });
+      if (!currentActor(token)) return;
+      ++dataVersion.current;
+      if (result.error) { handleError(result.error); return result; }
+      activeTripRef.current = result.data; setActiveTrip(result.data);
       return result;
+    } catch {
+      if (!currentActor(token)) return;
+      const result = { data: null, errorCode: 'request_uncertain' as const,
+        error: 'La respuesta quedó pendiente. Comprueba la misma solicitud antes de intentar otra.' };
+      setError(result.error); return result;
+    } finally {
+      if (mutation.current === lock) mutation.current = null;
+      if (currentActor(token)) { ++dataVersion.current; setActionLoading(false); }
     }
-    setActiveTrip(result.data);
-    return result;
-    } finally {requesting.current=false;setActionLoading(false);}
-  }, [activeTrip,handleError, pickup, userId]);
+  }, [handleError, userId]);
 
   const cancel = useCallback(async () => {
-    if (!userId || !activeTrip) return;
-    setActionLoading(true);
-    const result = await cancelTrip(activeTrip.id, userId);
-    setActionLoading(false);
-    if (result.error) {
-      handleError(result.error);
-      return;
+    const token = actor.current, trip = activeTripRef.current;
+    if (!userId || token.id !== userId || !trip || mutation.current) return;
+    const lock = {}; mutation.current = lock; ++dataVersion.current;
+    setActionLoading(true); setError('');
+    try {
+      const result = await cancelTrip(trip.id, userId);
+      if (!currentActor(token)) return;
+      ++dataVersion.current;
+      if (result.error) { handleError(result.error); return; }
+      activeTripRef.current = null; setActiveTrip(null); setParticipantDetails(null);
+    } catch { if (currentActor(token)) setError('No pudimos comprobar la cancelación. Reintenta la conexión.'); }
+    finally {
+      if (mutation.current === lock) mutation.current = null;
+      if (currentActor(token)) { ++dataVersion.current; setActionLoading(false); void refresh(); }
     }
-    setActiveTrip(null);
-    void refresh();
-  }, [activeTrip, handleError, refresh, userId]);
+  }, [handleError, refresh, userId]);
 
   const rate = useCallback(async (score: number) => {
-    if (!userId || !activeTrip) return;
-    setActionLoading(true);
-    const result = await rateTrip(activeTrip, userId, score);
-    setActionLoading(false);
-    if (result.error) {
-      handleError(result.error);
-      return;
+    const token = actor.current, trip = activeTripRef.current;
+    if (!userId || token.id !== userId || !trip || mutation.current) return;
+    const lock = {}; mutation.current = lock; ++dataVersion.current;
+    setActionLoading(true); setError('');
+    try {
+      const result = await rateTrip(trip, userId, score);
+      if (!currentActor(token)) return;
+      if (result.error) { handleError(result.error); return; }
+      const details = await getTripParticipantDetails(trip.id);
+      if (!currentActor(token)) return;
+      ++dataVersion.current;
+      setCompletion({ trip, score, participantDetails: details.data ?? participantDetails });
+      activeTripRef.current = null; setActiveTrip(null); setParticipantDetails(null);
+    } catch { if (currentActor(token)) setError('No pudimos comprobar la calificación. Reintenta la conexión.'); }
+    finally {
+      if (mutation.current === lock) mutation.current = null;
+      if (currentActor(token)) { ++dataVersion.current; setActionLoading(false); void refresh(); }
     }
-    const details = await getTripParticipantDetails(activeTrip.id);
-    setCompletion({ trip: activeTrip, score, participantDetails: details.data ?? participantDetails });
-    setActiveTrip(null);
-    void refresh();
-  }, [activeTrip, handleError, participantDetails, refresh, userId]);
+  }, [handleError, participantDetails, refresh, userId]);
 
   return {
-    loading,
-    actionLoading,
-    history,
-    activeTrip,
-    participantDetails,
-    pickup,
+    loading: scoped ? loading : true,
+    actionLoading: scoped && actionLoading,
+    history: scoped ? history : [],
+    activeTrip: scoped ? activeTrip : null,
+    participantDetails: scoped ? participantDetails : null,
+    pickup: scoped ? pickup : null,
     choosePickup,
-    locationMessage,
+    locationMessage: scoped ? locationMessage : '',
     retryLocation:loadPickup,
     driverLocation,
     driverPresence: presence,
-    error,
-    completion,
-    selectDestination,
+    error: scoped ? error : '',
+    completion: scoped ? completion : null,
+    confirmTrip,
+    tripLoadReady: scoped && tripLoadReady,
     cancel,
     rate,
     clearCompletion: () => setCompletion(null),
