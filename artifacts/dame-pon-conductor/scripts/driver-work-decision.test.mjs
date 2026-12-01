@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+const exports={};vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../lib/driver-work-decision.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports});
+const intent={actorId:'driver',tripId:'trip',configured:true,afterTrip:'return'};
+test('configured acceptance requires explicit after-trip selection',async()=>{let calls=0;const c=exports.createDriverAcceptanceCoordinator();const r=await c.run({...intent,afterTrip:null},()=> 'driver',async()=>{calls++;},async()=>{calls++;});assert.ok(r.error);assert.equal(calls,0);});
+test('double presses before render produce one acceptance',async()=>{let finish,calls=0;const gate=new Promise(r=>finish=r),c=exports.createDriverAcceptanceCoordinator();const call=()=>c.run(intent,()=> 'driver',async()=>{throw Error('legacy bypass');},async()=>{calls++;await gate;return{data:{id:'trip'},error:null};});const first=call();assert.equal(await call(),null);finish();assert.equal((await first).data.id,'trip');assert.equal(calls,1);});
+test('changed actor discards an old assignment response',async()=>{let actor='driver',finish;const gate=new Promise(r=>finish=r),c=exports.createDriverAcceptanceCoordinator();const p=c.run(intent,()=>actor,()=>{},async()=>{await gate;return{data:{id:'trip'},error:null};});actor='other';finish();assert.equal(await p,null);});
+test('disabled capability calls only the legacy acceptance path',async()=>{let old=0,newCalls=0;const r=await exports.createDriverAcceptanceCoordinator().run({...intent,configured:false,afterTrip:null},()=> 'driver',async()=>{old++;return{data:{id:'trip'},error:null};},async()=>{newCalls++;});assert.equal(r.data.id,'trip');assert.equal(old,1);assert.equal(newCalls,0);});
+test('rejected RPC releases the synchronous lock',async()=>{const c=exports.createDriverAcceptanceCoordinator();await assert.rejects(c.run(intent,()=> 'driver',()=>{},async()=>{throw Error('offline');}));assert.equal(c.isBusy(),false);});

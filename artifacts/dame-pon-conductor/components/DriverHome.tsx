@@ -2,7 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import { Linking, Modal, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AppButton } from '@workspace/dame-pon-shared/components/AppButton';
 import { LiveRideMap } from '@workspace/dame-pon-shared/components/LiveRideMap';
 import { RideLayout } from '@workspace/dame-pon-shared/components/RideLayout';
@@ -34,6 +34,7 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
   const road=useRoadRoute(`${userId}:${home.activeTrip?.id??'no-trip'}`,points?.origin??null,points?.destination??null);
   const [passengerPin, setPassengerPin] = useState('');
   const [pinPromptVisible, setPinPromptVisible] = useState(false);
+  useEffect(() => { setPassengerPin(''); setPinPromptVisible(false); }, [userId]);
   const activeMunicipality = home.setup?.driver?.municipio_activo ?? home.setup?.driver?.municipio_base;
 
   if (home.completion) {
@@ -65,7 +66,7 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
               {!documents.isFullyApproved
                 ? 'La disponibilidad se habilita cuando todos tus documentos estén aprobados.'
                 : home.isOnline
-                  ? 'Puedes recibir solicitudes de tu municipio activo.'
+                  ? home.workContext?.enabled ? 'Recibes solicitudes según la cobertura elegida.' : 'Actualmente pueden aparecer solicitudes de toda la isla.'
                   : 'Activa tu disponibilidad para recibir solicitudes.'}
             </Text>
           </View>
@@ -89,6 +90,7 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
         ) : null}
         {home.error ? <Text style={[styles.error, { color: colors.destructive }]}>{home.error}</Text> : null}
 
+        <DriverWorkCoverageCard home={home} colors={colors} />
         <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Pueblo activo</Text>
         <View style={styles.municipalityControls}>
           <View style={styles.municipalityRow}>
@@ -196,8 +198,65 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
           </View>
         </View>
       </Modal>
+      <Modal visible={!!home.pendingAcceptance} transparent animationType="fade" onRequestClose={home.dismissAcceptance}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.pinModal, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.foreground }]}>Al finalizar este viaje</Text>
+            <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>Elige dónde quieres seguir disponible. Después confirma la aceptación.</Text>
+            {(['return', 'stay'] as const).map(value => {
+              const selected = home.pendingAcceptance?.afterTrip === value;
+              const town = value === 'return' ? home.workContext?.initialMunicipality ?? home.pendingAcceptance?.trip.municipio_origen : home.pendingAcceptance?.trip.municipio_destino;
+              const label = value === 'return' ? `Regresar a ${town ?? 'municipio inicial de la jornada'}` : `Quedarme en ${town ?? 'municipio de destino'}`;
+              return <Pressable key={value} testID={`driver-after-trip-${value}`} accessibilityRole="radio" aria-checked={selected}
+                accessibilityState={{checked: selected, disabled: home.actionLoading}} disabled={home.actionLoading}
+                onPress={() => home.chooseAfterTrip(value)} style={[styles.preferenceOption, {borderColor: selected ? colors.primary : colors.border}]}>
+                <Feather name={selected ? 'check-circle' : 'circle'} size={20} color={colors.primary}/>
+                <Text style={[styles.preferenceLabel, {color: colors.foreground}]}>{label}</Text>
+              </Pressable>;
+            })}
+            {!home.workContext?.initialMunicipality ? <Text style={[styles.cardCaption, {color: colors.mutedForeground}]}>El municipio inicial se fija al iniciar el primer viaje de la jornada, según la fecha de Puerto Rico.</Text> : null}
+            {home.error ? <Text accessibilityLiveRegion="polite" style={[styles.error, {color: colors.destructive}]}>{home.error}</Text> : null}
+            <AppButton testID="driver-confirm-acceptance" label="Confirmar y aceptar viaje" disabled={!home.pendingAcceptance?.afterTrip}
+              loading={home.actionLoading} onPress={() => void home.confirmAcceptance()}/>
+            <AppButton label="Volver" variant="secondary" disabled={home.actionLoading} onPress={home.dismissAcceptance}/>
+          </View>
+        </View>
+      </Modal>
     </RideLayout>
   );
+}
+
+function DriverWorkCoverageCard({home, colors}: {home: ReturnType<typeof useDriverHome>; colors: ReturnType<typeof useColors>}) {
+  const context = home.workContext, enabled = !!context?.enabled;
+  const options = [
+    {id: 'active' as const, title: 'Municipio activo', description: 'Solicitudes que empiezan en tu pueblo activo.'},
+    {id: 'neighbors' as const, title: 'Inicial y pueblos limítrofes', description: 'Origen del primer viaje iniciado hoy y sus vecinos verificados.'},
+    {id: 'islandwide' as const, title: 'Toda la isla', description: 'Solicitudes de cualquier municipio de Puerto Rico.'},
+  ];
+  return <View style={[styles.vehicleCard, {backgroundColor: colors.card, borderColor: colors.border}]}>
+    <Text accessibilityRole="header" style={[styles.cardTitle, {color: colors.foreground}]}>Dónde recibir viajes</Text>
+    <Text accessibilityLiveRegion="polite" testID="driver-work-coverage-state" style={[styles.cardCaption, {color: colors.mutedForeground}]}>
+      {home.workContextError ? 'No pudimos comprobar tu cobertura. Reintenta la conexión antes de aceptar.'
+        : !home.workContextReady ? 'Comprobando cobertura…'
+        : enabled ? `Jornada ${context.workDate}. Municipio inicial: ${context.initialMunicipality ?? 'pendiente del primer viaje iniciado'}.`
+        : 'La selección de cobertura todavía no está activa. Actualmente pueden aparecer solicitudes de toda la isla.'}
+    </Text>
+    {options.map(option => {
+      const disabled = !enabled || home.actionLoading || !!home.activeTrip || (option.id === 'neighbors' && (!context.initialMunicipality || !context.neighborsReady));
+      const selected = enabled && context.coverage === option.id;
+      return <Pressable key={option.id} testID={`driver-coverage-${option.id}`} accessibilityRole="radio" aria-checked={selected}
+        accessibilityState={{checked: selected, disabled}} disabled={disabled} onPress={() => void home.changeCoverage(option.id)}
+        style={[styles.preferenceOption, {borderColor: selected ? colors.primary : colors.border, opacity: disabled ? .6 : 1}]}>
+        <Feather name={selected ? 'check-circle' : 'circle'} size={20} color={colors.primary}/>
+        <View style={{flex: 1}}><Text style={[styles.preferenceLabel, {color: colors.foreground}]}>{option.title}</Text>
+          <Text style={[styles.cardCaption, {color: colors.mutedForeground}]}>{option.description}</Text></View>
+      </Pressable>;
+    })}
+    {enabled && (!context.initialMunicipality || !context.neighborsReady) ? <Text style={[styles.cardCaption, {color: colors.mutedForeground}]}>
+      Los limítrofes requieren un primer viaje iniciado hoy y un catálogo revisado. Puedes elegir municipio activo o toda la isla mientras tanto.
+    </Text> : null}
+    {home.workContextError ? <AppButton label="Reintentar cobertura" variant="secondary" onPress={home.retry}/> : null}
+  </View>;
 }
 
 function VehicleForm({ home, colors }: { home: ReturnType<typeof useDriverHome>; colors: ReturnType<typeof useColors> }) {
@@ -238,6 +297,8 @@ function MunicipalityDecisionCard({ home, colors }: { home: ReturnType<typeof us
 }
 
 const styles = StyleSheet.create({
+  preferenceOption: {borderWidth: 1, borderRadius: 14, minHeight: 52, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12},
+  preferenceLabel: {fontFamily: 'Jakarta-SemiBold', fontSize: 13, flexShrink: 1},
   sheetContent: { gap: 12 },
   sheetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   iconButton: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },

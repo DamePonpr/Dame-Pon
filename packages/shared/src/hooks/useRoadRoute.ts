@@ -17,7 +17,13 @@ export function useRoadRoute(scope: string, origin: RoadPoint|null, destination:
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[key,attempt]);
   const visible=state.key===key ? state : {key,status:'loading' as const,route:null,message:'Preparando ruta…'};
-  const expired=visible.route && clock-visible.route.calculatedAt>=5*60_000;
+  const deadline=visible.route ? visible.route.calculatedAt+5*60_000 : null;
+  useEffect(()=>{
+    if(deadline===null) return;
+    const timer=setTimeout(()=>setClock(Date.now()),Math.max(0,deadline-Date.now()));
+    return ()=>clearTimeout(timer);
+  },[deadline]);
+  const expired=visible.route && Math.max(clock,Date.now())-visible.route.calculatedAt>=5*60_000;
   return {
     ...(expired ? {key,status:'expired' as const,route:null,message:'La estimación venció. Recalcula la ruta.'} : visible),
     retry:()=>setAttempt(value=>value+1),

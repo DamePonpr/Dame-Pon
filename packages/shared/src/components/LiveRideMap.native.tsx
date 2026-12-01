@@ -73,6 +73,9 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
   const [driverHeading, setDriverHeading] = useState(0);
   const previousDriverLocation = useRef<Coordinate | null>(null);
   const mapStyle = colors.isDark ? OPENFREEMAP_DARK_STYLE : OPENFREEMAP_LIGHT_STYLE;
+  const validPassengerLocation = isPuertoRicoPoint(passengerLocation) ? passengerLocation : null;
+  const validDriverLocation = isPuertoRicoPoint(driverLocation) ? driverLocation : null;
+  const validPickupLocation = isPuertoRicoPoint(pickupLocation) ? pickupLocation : null;
   const locations = useMemo(
     () => [...[passengerLocation, driverLocation, pickupLocation,routePoints?.origin,routePoints?.destination].filter(
       (location): location is Coordinate => isPuertoRicoPoint(location),
@@ -83,13 +86,13 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
   const initialLocation = locations[0];
 
   useEffect(() => {
-    if (driverLocation && previousDriverLocation.current) {
-      const movedDistance = Math.abs(driverLocation.latitude - previousDriverLocation.current.latitude)
-        + Math.abs(driverLocation.longitude - previousDriverLocation.current.longitude);
-      if (movedDistance > 0.000001) setDriverHeading(calculateBearing(previousDriverLocation.current, driverLocation));
+    if (validDriverLocation && previousDriverLocation.current) {
+      const movedDistance = Math.abs(validDriverLocation.latitude - previousDriverLocation.current.latitude)
+        + Math.abs(validDriverLocation.longitude - previousDriverLocation.current.longitude);
+      if (movedDistance > 0.000001) setDriverHeading(calculateBearing(previousDriverLocation.current, validDriverLocation));
     }
-    previousDriverLocation.current = driverLocation;
-  }, [driverLocation]);
+    previousDriverLocation.current = validDriverLocation;
+  }, [validDriverLocation]);
 
   useEffect(() => {
     if (!mapReady || locations.length === 0) return;
@@ -134,36 +137,36 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
           <Layer id="road-route-line" type="line" paint={{'line-color':colors.primary,'line-width':5}}
             layout={{'line-join':'round','line-cap':'round'}}/>
         </GeoJSONSource> : null}
-        {routePoints && !pickupLocation && isPuertoRicoPoint(routePoints.origin) ? <Marker id="route-origin" lngLat={toLngLat(routePoints.origin)}>
+        {routePoints && !validPickupLocation && isPuertoRicoPoint(routePoints.origin) ? <Marker id="route-origin" lngLat={toLngLat(routePoints.origin)}>
           <View style={[styles.pickupMarker,{backgroundColor:colors.primaryForeground,borderColor:colors.primary}]}><Text style={{color:colors.primary}}>A</Text></View>
         </Marker> : null}
         {routePoints && isPuertoRicoPoint(routePoints.destination) ? <Marker id="route-destination" lngLat={toLngLat(routePoints.destination)}>
           <View style={[styles.pickupMarker,{backgroundColor:colors.primary,borderColor:colors.primaryForeground}]}><Text style={{color:colors.primaryForeground}}>B</Text></View>
         </Marker> : null}
-        {passengerLocation ? (
+        {validPassengerLocation ? (
           <Marker
             id="passenger-location"
-            lngLat={toLngLat(passengerLocation)}
+            lngLat={toLngLat(validPassengerLocation)}
           >
             <View style={[styles.marker, { backgroundColor: colors.primary, borderColor: colors.primaryForeground }]}>
               <View style={[styles.markerCore, { backgroundColor: colors.primaryForeground }]} />
             </View>
           </Marker>
         ) : null}
-        {!passengerLocation && pickupLocation ? (
+        {!validPassengerLocation && validPickupLocation ? (
           <Marker
             id="pickup-location"
-            lngLat={toLngLat(pickupLocation)}
+            lngLat={toLngLat(validPickupLocation)}
           >
             <View style={[styles.pickupMarker, { backgroundColor: colors.primaryForeground, borderColor: colors.primary }]}>
               <View style={[styles.pickupCore, { backgroundColor: colors.primary }]} />
             </View>
           </Marker>
         ) : null}
-        {driverLocation ? (
+        {validDriverLocation ? (
           <Marker
             id="assigned-driver-location"
-            lngLat={toLngLat(driverLocation)}
+            lngLat={toLngLat(validDriverLocation)}
           >
             <View
               style={[
