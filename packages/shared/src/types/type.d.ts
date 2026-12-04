@@ -9,7 +9,11 @@ export interface LocationValue {
 
 export interface GoogleInputProps {
   icon?: ImageSourcePropType;
-  initialLocation?: string;
+  initialLocation?: string | null;
+  value?: string;
+  onQueryChange?: (value: string) => void;
+  editable?: boolean;
+  testID?: string;
   containerStyle?: StyleProp<ViewStyle>;
   textInputBackgroundColor?: string;
   handlePress: (location: LocationValue) => void;

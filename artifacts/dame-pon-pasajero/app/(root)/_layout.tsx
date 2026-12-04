@@ -6,6 +6,7 @@ const Layout = () => {
     <RoleAccessBoundary expectedRole="pasajero">
     <Stack>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="booking" options={{ headerShown: false, animation: "slide_from_bottom" }} />
       <Stack.Screen name="find-ride" options={{ headerShown: false }} />
       <Stack.Screen
         name="confirm-ride"

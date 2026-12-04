@@ -80,9 +80,13 @@ Deno.serve(async (request) => {
       if (!Number.isFinite(trip.pickup_lat) || !Number.isFinite(trip.pickup_lng)) {
         return Response.json({ delivered: 0, reason: 'Pickup coordinates unavailable' }, { headers: corsHeaders });
       }
-      // Pending rollout: deploy only AFTER the additive GPS migration.
-      // Fail closed, never fall back to a stale legacy is_online bit.
-      const { data: drivers, error: presenceError } = await admin.rpc('get_fresh_driver_push_targets');
+      // The dispatch RPC preserves the current GPS-only list while dispatch is
+      // off. Once enabled, it filters by category, verified municipal scope,
+      // documents, approval, online state and the configured GPS freshness gate.
+      // Deploy the additive SQL first; a missing RPC must fail closed.
+      const { data: drivers, error: presenceError } = await admin.rpc('get_dispatch_push_targets', {
+        p_trip_id: trip.id,
+      });
       if (presenceError) throw new Error(`No se pudo comprobar presencia GPS para avisos: ${presenceError.message}`);
       recipientIds = (drivers ?? [])
         .filter((driver: { id: string; current_lat: number; current_lng: number }) => distanceKm(

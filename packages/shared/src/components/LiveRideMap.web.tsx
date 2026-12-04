@@ -17,9 +17,10 @@ interface LiveRideMapProps {
   route?:RoadRoute|null;
   routePoints?:{origin:RoadPoint;destination:RoadPoint}|null;
   cameraBottomPadding?:number;
+  onMapPress?: (point: RoadPoint) => void;
 }
 
-export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation }: LiveRideMapProps) {
+export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation, onMapPress }: LiveRideMapProps) {
   const colors = useColors();
   const hasLocation = passengerLocation || pickupLocation;
   return (
@@ -33,7 +34,9 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation 
       <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
         {driverLocation
           ? 'La ubicación asignada se actualiza automáticamente.'
-          : 'El mapa interactivo se muestra en la app móvil.'}
+          : onMapPress
+            ? 'La selección exacta del punto en el mapa está disponible en la app móvil.'
+            : 'El mapa interactivo se muestra en la app móvil.'}
       </Text>
     </View>
   );

@@ -1,20 +1,12 @@
 import { createClient } from '@supabase/supabase-js';
+import { resolveStagingRemoteTestConfig } from '../../../scripts/staging-remote-test-guard.mjs';
 
-const requiredEnvironment = [
-  'EXPO_PUBLIC_SUPABASE_URL',
-  'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
-  'SUPABASE_RLS_PASSENGER_EMAIL',
-  'SUPABASE_RLS_PASSENGER_PASSWORD',
-];
-
-const missing = requiredEnvironment.filter((name) => !process.env[name]);
-if (missing.length) {
-  throw new Error(`[FAIL] configuración: faltan variables: ${missing.join(', ')}`);
-}
-
+const stagingConfig = resolveStagingRemoteTestConfig(process.env, process.argv.slice(2), {
+  requireDriver: false,
+});
 const supabase = createClient(
-  process.env.EXPO_PUBLIC_SUPABASE_URL,
-  process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  stagingConfig.supabaseUrl,
+  stagingConfig.publishableKey,
   { auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false } },
 );
 
@@ -27,8 +19,8 @@ function checkError(step, error) {
 
 async function run() {
   const auth = await supabase.auth.signInWithPassword({
-    email: process.env.SUPABASE_RLS_PASSENGER_EMAIL,
-    password: process.env.SUPABASE_RLS_PASSENGER_PASSWORD,
+    email: stagingConfig.passengerEmail,
+    password: stagingConfig.passengerPassword,
   });
   checkError('autenticación del pasajero', auth.error);
   if (!auth.data.user) throw new Error('[FAIL] autenticación del pasajero: no devolvió usuario.');

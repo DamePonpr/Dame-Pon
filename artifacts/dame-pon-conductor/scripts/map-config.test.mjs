@@ -32,9 +32,9 @@ test('usa MapLibre con estilos OpenFreeMap sin llaves', () => {
 });
 
 test('los marcadores no salen del viaje activo que recibe el componente', () => {
-  assert.match(nativeMap, /id="passenger-location"[\s\S]*toLngLat\(passengerLocation\)/);
-  assert.match(nativeMap, /id="pickup-location"[\s\S]*toLngLat\(pickupLocation\)/);
-  assert.match(nativeMap, /id="assigned-driver-location"[\s\S]*toLngLat\(driverLocation\)/);
+  assert.match(nativeMap, /id="passenger-location"[\s\S]*toLngLat\(validPassengerLocation\)/);
+  assert.match(nativeMap, /id="pickup-location"[\s\S]*toLngLat\(validPickupLocation\)/);
+  assert.match(nativeMap, /id="assigned-driver-location"[\s\S]*toLngLat\(validDriverLocation\)/);
   assert.doesNotMatch(nativeMap, /getOpenTrips|getDriverSetup|drivers\.select/);
 });
 

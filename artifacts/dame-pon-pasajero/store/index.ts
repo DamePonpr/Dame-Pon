@@ -12,6 +12,7 @@ interface LocationState {
   destinationAddress: string | null;
   setUserLocation: (location: LocationValue) => void;
   setDestinationLocation: (location: LocationValue) => void;
+  resetLocations: () => void;
 }
 
 export const useLocationStore = create<LocationState>((set) => ({
@@ -37,6 +38,16 @@ export const useLocationStore = create<LocationState>((set) => ({
       destinationLongitude: location.longitude,
       destinationAddress: location.address,
     }),
+  resetLocations: () => set({
+    userLocation: null,
+    destinationLocation: null,
+    userLatitude: null,
+    userLongitude: null,
+    userAddress: null,
+    destinationLatitude: null,
+    destinationLongitude: null,
+    destinationAddress: null,
+  }),
 }));
 
 interface DriverState {
