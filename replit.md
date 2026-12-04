@@ -70,9 +70,22 @@ El workflow `keepalive-supabase.yml` realiza actividad a través de la API públ
 - En Supabase Auth falta activar la protección contra contraseñas filtradas; se configura en el dashboard de Supabase.
 - Las tablas de respaldo de los esquemas `respaldo_20260920` y `respaldo_20260922` son temporales.
 
+## Fases 2 a 5 (apagadas)
+
+El código de estas fases incluye validación y seguimiento GPS, rutas por carretera con OSRM, cotizaciones seguras y una consola independiente de administración. Está implementado, pero permanece desactivado y no debe considerarse operativo en producción: las compuertas de GPS y cotizaciones siguen apagadas, y la API del panel de administración informa `enabled:false` fuera del entorno aislado de pruebas.
+
+Las pruebas de interfaz documentadas usan servicios sintéticos locales; no verifican autorización real con JWT/RLS, Storage real ni operaciones en Supabase. La evidencia local documenta **170 pruebas aprobadas y 0 fallos**, además de typecheck y builds web completados.
+
+Los borradores SQL `docs/phase5-drafts/001_admin_foundation.sql` a `docs/phase5-drafts/004_admin_assignment_race.sql` están fuera de `supabase/migrations`. Son borradores pendientes de revisión y ensayo aislado: **no deben aplicarse automáticamente ni ejecutarse en producción**.
+
+`DAME_PON_ADMIN_ENABLED` debe permanecer ausente o en `false`. No habilitar el panel ni las funciones GPS/cotización hasta completar las verificaciones autorizadas de backend y staging.
+
 ## Pendientes conocidos
 
 - Crear/configurar un usuario administrador.
 - Cargar las tarifas reales; actualmente solo existe una regla de ejemplo.
 - Integrar pagos con tarjeta.
 - Configurar firma de producción para publicar en Play Store.
+- Los APK de staging vencen el 5 y el 6 de diciembre de 2026.
+- Activar en Supabase la protección contra contraseñas filtradas.
+- Volver a ejecutar `verify:rls-hardening` de forma controlada y con el destino de pruebas verificado.
