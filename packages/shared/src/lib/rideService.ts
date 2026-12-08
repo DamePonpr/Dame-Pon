@@ -25,6 +25,26 @@ export interface RideAvailability {
   status: 'available' | 'unavailable' | 'dispatch_disabled' | 'geography_unavailable' | 'municipality_unverified';
   categories: RideCategoryAvailability[];
   checkedAt: string | null;
+  /**
+   * 'legacy' when the category-dispatch backend (docs/phase-dispatch-drafts) is
+   * not installed: the trip is created with the classic request and offered to
+   * the online drivers of the municipality, without a per-category count.
+   */
+  mode?: 'dispatch' | 'legacy';
+}
+
+/** PostgREST answers PGRST202 when an RPC is not deployed in the database. */
+export function isMissingRpcError(error: { code?: string | null; message?: string | null } | null | undefined) {
+  return !!error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message ?? ''));
+}
+
+function legacyRideAvailability(): RideAvailability {
+  return {
+    status: 'available',
+    mode: 'legacy',
+    checkedAt: new Date().toISOString(),
+    categories: [{ vehicleType: 'sedan', minimumSeatCapacity: 1, maximumSeatCapacity: 4, availableVehicleCount: 1 }],
+  };
 }
 
 export interface DriverServiceCoverage {
@@ -319,7 +339,10 @@ export async function getAvailableRideCategories(
     p_dropoff_lat: destination.latitude,
     p_dropoff_lng: destination.longitude,
   });
-  if (result.error) return serviceError('load-ride-availability', result.error);
+  if (result.error) {
+    if (isMissingRpcError(result.error)) return { data: legacyRideAvailability(), error: null };
+    return serviceError('load-ride-availability', result.error);
+  }
 
   const rows = Array.isArray(result.data) ? result.data : [];
   const statuses = new Set<RideAvailability['status']>([
@@ -348,6 +371,7 @@ export async function getAvailableRideCategories(
   return {
     data: {
       status: status === 'available' && categories.length === 0 ? 'unavailable' : status,
+      mode: 'dispatch',
       categories,
       checkedAt: typeof rows[0]?.checked_at === 'string' ? rows[0].checked_at : null,
     },
@@ -759,16 +783,19 @@ export async function requestTrip(
           p_dropoff_lng: destination!.longitude,
           p_vehicle_type: options.vehicleType,
         });
-        if (dispatchResult.error) {
-          if (dispatchResult.status >= 500 || String(dispatchResult.error.code ?? '').startsWith('08')) return uncertainTrip();
-          return serviceError('request-trip', dispatchResult.error);
+        // A missing RPC proves nothing was written: use the classic request below.
+        if (!isMissingRpcError(dispatchResult.error)) {
+          if (dispatchResult.error) {
+            if (dispatchResult.status >= 500 || String(dispatchResult.error.code ?? '').startsWith('08')) return uncertainTrip();
+            return serviceError('request-trip', dispatchResult.error);
+          }
+          const tripId = typeof dispatchResult.data === 'string' ? dispatchResult.data : null;
+          if (!tripId) return uncertainTrip();
+          const stored = await recover(tripId);
+          if (stored) return stored;
+          return { data: null, errorCode: 'request_committed_read_failed',
+            error: 'La confirmación se guardó, pero no pudimos leer el viaje. Revisa Viajes antes de volver a intentar.' };
         }
-        const tripId = typeof dispatchResult.data === 'string' ? dispatchResult.data : null;
-        if (!tripId) return uncertainTrip();
-        const stored = await recover(tripId);
-        if (stored) return stored;
-        return { data: null, errorCode: 'request_committed_read_failed',
-          error: 'La confirmación se guardó, pero no pudimos leer el viaje. Revisa Viajes antes de volver a intentar.' };
       }
       if (options?.requestId) {
         const recovered = await recover(options.requestId);

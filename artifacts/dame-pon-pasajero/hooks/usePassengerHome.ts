@@ -317,8 +317,10 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
     mutation.current = lock; ++dataVersion.current;
     setActionLoading(true); setError('');
     try {
+      let legacyDispatch = false;
       if (!recovering) {
         const availability = await getAvailableRideCategories(snapshot.origin, snapshot.destination);
+        legacyDispatch = availability.data?.mode === 'legacy';
         if (!currentActor(token)) return;
         const checkedAt = availability.data?.checkedAt ? Date.parse(availability.data.checkedAt) : NaN;
         const categoryAvailable = availability.data?.categories.some(item =>
@@ -333,7 +335,8 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
       const result = await requestTrip(userId, snapshot.destination.address,
         snapshot.origin, snapshot.destination, snapshot.quote, {
           requestId: snapshot.requestId,
-          vehicleType: snapshot.categoryId === 'sedan' ? 'sedan' : undefined,
+          // Classic request when category dispatch is not installed.
+          vehicleType: snapshot.categoryId === 'sedan' && !legacyDispatch ? 'sedan' : undefined,
           idempotencyKey: snapshot.requestId,
         });
       if (!currentActor(token)) return;
