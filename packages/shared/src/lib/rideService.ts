@@ -1099,6 +1099,15 @@ export function subscribeToDriverLocation(driverId: string, onChange: () => void
   );
 }
 
+export function subscribeToTripMessages(tripId: string, onChange: () => void) {
+  return subscribeToRealtimeTable(
+    `trip-messages:${tripId}`,
+    { event: 'INSERT', schema: 'public', table: 'trip_messages', filter: `trip_id=eq.${tripId}` },
+    onChange,
+    10_000,
+  );
+}
+
 type RealtimeTableConfig = {
   event: '*' | 'INSERT' | 'UPDATE' | 'DELETE';
   schema: 'public';

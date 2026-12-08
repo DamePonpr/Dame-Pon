@@ -86,6 +86,28 @@ async function fetchProfile(user: User | null): Promise<ProfileFetchResult> {
   };
 }
 
+export function authErrorMessage(error: { code?: string; message?: string; status?: number }): string {
+  const code = error.code ?? '';
+  const message = (error.message ?? '').toLowerCase();
+  if (code === 'invalid_credentials' || message.includes('invalid login credentials')) {
+    return 'Correo o contraseña incorrectos.';
+  }
+  if (code === 'email_not_confirmed' || message.includes('email not confirmed')) {
+    return 'Tu correo todavía no está confirmado. Abre el enlace que te enviamos y vuelve a intentarlo.';
+  }
+  if (code.startsWith('over_') || error.status === 429) {
+    return 'Demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo.';
+  }
+  if (code === 'user_banned') return 'Esta cuenta está suspendida. Escríbenos para revisarla.';
+  if (message.includes('network') || message.includes('fetch')) {
+    return 'No hay conexión con el servidor. Revisa tu internet y vuelve a intentarlo.';
+  }
+  return 'No pudimos iniciar sesión. Inténtalo otra vez.';
+}
+
+export const PROFILE_UNAVAILABLE_MESSAGE =
+  'Tu contraseña es correcta, pero no pudimos cargar tu perfil. Revisa tu conexión y vuelve a intentarlo.';
+
 function sessionIsExpiring(session: Session) {
   return typeof session.expires_at === 'number'
     && session.expires_at <= Math.floor(Date.now() / 1000) + 60;
@@ -150,13 +172,13 @@ export function AuthProvider({ children, appRole }: { children: React.ReactNode;
     logoutCleanups.current.add(cleanup);
     return () => { logoutCleanups.current.delete(cleanup); };
   }, []);
-  const hydrateSessionRef = useRef<((candidate: Session | null) => Promise<void>) | null>(null);
+  const hydrateSessionRef = useRef<((candidate: Session | null) => Promise<AuthIssue>) | null>(null);
 
   useEffect(() => {
     let active = true;
 
-    const hydrateSession = async (candidate: Session | null) => {
-      if (!active) return;
+    const hydrateSession = async (candidate: Session | null): Promise<AuthIssue> => {
+      if (!active) return null;
       const currentHydration = ++hydrationVersion.current;
       setIsLoading(true);
       setProfile(null);
@@ -170,19 +192,28 @@ export function AuthProvider({ children, appRole }: { children: React.ReactNode;
           setProfile(null);
           setAuthIssue('session_expired');
           setIsLoading(false);
-          return;
+          return 'session_expired';
         }
         nextSession = refreshed.data.session;
       }
-      if (!active) return;
+      if (!active) return null;
       setSession(nextSession);
-      const profileResult = await fetchProfile(nextSession?.user ?? null);
-      if (!active || currentHydration !== hydrationVersion.current) return;
+      const user = nextSession?.user ?? null;
+      let profileResult = await fetchProfile(user);
+      // Accounts created before the profile trigger, or whose profile row was
+      // never written, are repaired once from the signed-in user's metadata.
+      if (user && profileResult.error === 'PROFILE_ROLE_UNAVAILABLE') {
+        const repairError = await ensureProfile(user);
+        if (!repairError) profileResult = await fetchProfile(user);
+      }
+      if (!active || currentHydration !== hydrationVersion.current) return null;
       setProfile(profileResult.profile);
       if (profileResult.error) {
+        console.error('[Dame Pon] No se pudo cargar el perfil tras iniciar sesión:', profileResult.error);
         setAuthIssue('profile_unavailable');
       }
       setIsLoading(false);
+      return profileResult.error ? 'profile_unavailable' : null;
     };
     hydrateSessionRef.current = hydrateSession;
 
@@ -227,10 +258,12 @@ export function AuthProvider({ children, appRole }: { children: React.ReactNode;
             message: error.message,
             status: error.status,
           });
-          return { error: error.message };
+          return { error: authErrorMessage(error) };
         }
         if (data.session) {
-          await hydrateSessionRef.current?.(data.session);
+          const issue = await hydrateSessionRef.current?.(data.session);
+          if (issue === 'profile_unavailable') return { error: PROFILE_UNAVAILABLE_MESSAGE };
+          if (issue === 'session_expired') return { error: 'Tu sesión venció. Vuelve a iniciar sesión.' };
         }
         return { error: null };
       },

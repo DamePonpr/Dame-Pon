@@ -18,8 +18,14 @@ export default function IndexScreen() {
     );
   }
 
-  if (!session || authIssue === "session_expired" || authIssue === "profile_unavailable") {
+  if (!session || authIssue === "session_expired") {
     return <Redirect href="/(auth)/welcome" />;
+  }
+
+  // Signed in but the profile could not load: show retry/sign-out instead of
+  // silently sending the user back to the welcome screen.
+  if (authIssue === "profile_unavailable") {
+    return <Redirect href={"/onboarding" as never} />;
   }
 
   if (!profile?.onboarding_completed) {
