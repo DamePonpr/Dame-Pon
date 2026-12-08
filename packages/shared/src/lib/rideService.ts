@@ -1115,12 +1115,19 @@ type RealtimeTableConfig = {
   filter?: string;
 };
 
+// supabase.channel(name) returns the already-subscribed channel when the name
+// is reused, and adding listeners to it throws. Several screens (home and chat)
+// watch the same table, so every subscription gets its own channel name.
+let realtimeSubscriptionSequence = 0;
+
 function subscribeToRealtimeTable(
-  channelName: string,
+  baseChannelName: string,
   config: RealtimeTableConfig,
   onChange: () => void,
   reconciliationIntervalMs = TRIP_RECONCILIATION_INTERVAL_MS,
 ) {
+  realtimeSubscriptionSequence += 1;
+  const channelName = `${baseChannelName}#${realtimeSubscriptionSequence}`;
   let active = true;
   let channel: ReturnType<typeof supabase.channel> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1154,10 +1161,11 @@ function subscribeToRealtimeTable(
 
   const subscribe = () => {
     if (!active) return;
-    channel = supabase
-      .channel(channelName)
-      .on('postgres_changes', config, notify)
-      .subscribe((status) => {
+    try {
+      channel = supabase
+        .channel(channelName)
+        .on('postgres_changes', config, notify)
+        .subscribe((status) => {
         if (!active) return;
         if (status === 'SUBSCRIBED') {
           retryAttempt = 0;
@@ -1171,6 +1179,12 @@ function subscribeToRealtimeTable(
           scheduleReconnect();
         }
       });
+    } catch (error) {
+      // Never crash the screen over a live-update channel; polling still runs.
+      console.error(`[Dame Pon] Realtime subscription failed for ${channelName}:`, error);
+      channel = null;
+      scheduleReconnect();
+    }
   };
 
   subscribe();
