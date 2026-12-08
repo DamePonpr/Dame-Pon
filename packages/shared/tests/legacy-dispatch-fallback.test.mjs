@@ -65,3 +65,11 @@ test('otros errores de la base de datos siguen mostrándose y no se reintenta', 
   assert.equal(availability.data, null);
   assert.ok(availability.error);
 });
+
+test('el conductor ve la cobertura apagada, sin error, si el despacho no está instalado', async () => {
+  const ride = loadRideService(fakeSupabase());
+  const result = await ride.getDriverServiceCoverage();
+  assert.equal(result.error, null);
+  assert.equal(result.data.canChange, false);
+  assert.equal(result.data.enforcementEnabled, false);
+});

@@ -381,7 +381,14 @@ export async function getAvailableRideCategories(
 
 export async function getDriverServiceCoverage(): Promise<ServiceResult<DriverServiceCoverage>> {
   const result = await supabase.rpc('get_driver_service_coverage');
-  if (result.error) return serviceError('load-driver-coverage', result.error);
+  if (result.error) {
+    // Category dispatch not installed: coverage stays off and cannot be changed.
+    if (isMissingRpcError(result.error)) {
+      return { data: { coverageMode: null, activeMunicipality: null, enforcementEnabled: false,
+        geographyReady: false, neighborsReady: false, canChange: false }, error: null };
+    }
+    return serviceError('load-driver-coverage', result.error);
+  }
   const row = Array.isArray(result.data) ? result.data[0] : null;
   if (!row || (row.coverage_mode !== null && !COVERAGE_MODES.includes(row.coverage_mode))) {
     return { data: null, error: 'No pudimos validar tu configuración de cobertura.' };
