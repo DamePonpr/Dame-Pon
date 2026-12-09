@@ -21,6 +21,7 @@ import type { usePassengerHome } from '@/hooks/usePassengerHome';
 import type { PassengerRequestSnapshot } from '@/lib/passenger-trip-draft';
 import { usePassengerTripPlan } from '@/store/passenger-trip-plan';
 import { PassengerRideSheet } from './PassengerRideSheet';
+import { FareEstimateCard } from '@workspace/dame-pon-shared/components/FareEstimateCard';
 
 export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
   userId: string; profile: Profile; home: ReturnType<typeof usePassengerHome>; onSignOut: () => void;
@@ -254,9 +255,10 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
                error: error instanceof Error ? error.message : 'No pudimos verificar opciones disponibles.' });
            });
          }} /> : null}
-        <Text accessibilityLiveRegion="polite" testID="passenger-quote-state" style={[styles.copy, { color: colors.mutedForeground }]}>
-          {fare.required ? fare.message : 'No hay una cotización comercial para esta solicitud. El precio no está fijado en la app.'}
-        </Text>
+        {fare.required ? <Text accessibilityLiveRegion="polite" testID="passenger-quote-state" style={[styles.copy, { color: colors.mutedForeground }]}>
+          {fare.message}
+        </Text> : road.route ? <FareEstimateCard audience="passenger" distanceMeters={road.route.distanceMeters}
+          durationSeconds={road.route.durationSeconds} vehicleType={SUPPORTED_PASSENGER_CATEGORIES.find(c => c.id === draft.categoryId)?.vehicleType ?? 'sedan'} /> : null}
         {fare.required && !fare.loading && !draft.uncertain ? <AppButton label="Actualizar cotización" variant="secondary" onPress={fare.retry} /> : null}
         <Text style={[styles.label, { color: colors.foreground }]}>Método de pago</Text>
         {SUPPORTED_PASSENGER_PAYMENT_METHODS.map(method => <Pressable key={method.id} testID={`passenger-payment-${method.id}`}

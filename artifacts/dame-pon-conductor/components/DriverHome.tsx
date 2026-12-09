@@ -19,6 +19,7 @@ import { useRoadRoute } from '@workspace/dame-pon-shared/hooks/useRoadRoute';
 import { tripRoutePoints } from '@workspace/dame-pon-shared/lib/roadRouting';
 import { RoadRouteCard } from '@workspace/dame-pon-shared/components/RoadRouteCard';
 import { TripFareSummary } from '@workspace/dame-pon-shared/components/TripFareSummary';
+import { FareEstimateCard, TripFareEstimate } from '@workspace/dame-pon-shared/components/FareEstimateCard';
 
 const coverageOptions: Array<{
   mode: DriverServiceCoverageMode;
@@ -209,6 +210,8 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
             </Text>
             <RoadRouteCard state={road} retry={road.retry}/>
             <TripFareSummary trip={home.activeTrip}/>
+            {road.route ? <FareEstimateCard audience="driver" distanceMeters={road.route.distanceMeters}
+              durationSeconds={road.route.durationSeconds} vehicleType={home.activeTrip.requested_vehicle_type ?? 'sedan'} /> : null}
             <View style={styles.tripActions}>
               <AppButton
                 label={home.activeTrip.status === 'accepted' || home.activeTrip.status === 'arrived' ? 'Iniciar viaje' : 'Completar viaje'}
@@ -236,6 +239,7 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.cardTitle, { color: colors.foreground }]}>{trip.municipio_origen ?? 'Puerto Rico'}</Text>
                   <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>{trip.pickup_address} → {trip.dropoff_address}</Text>
+                  <TripFareEstimate trip={trip} scope={userId} audience="driver" compact />
                   {trip.requested_vehicle_type ? (
                     <Text style={[styles.cardCaption, { color: colors.primary }]}>
                       Categoría solicitada: {vehicleLabel(trip.requested_vehicle_type)}

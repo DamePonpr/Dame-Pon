@@ -8,6 +8,7 @@ import { RoadRouteCard } from '@workspace/dame-pon-shared/components/RoadRouteCa
 import { RideCard } from '@workspace/dame-pon-shared/components/RideCard';
 import { TripCompletionScreen } from '@workspace/dame-pon-shared/components/TripCompletionScreen';
 import { TripFareSummary } from '@workspace/dame-pon-shared/components/TripFareSummary';
+import { TripFareEstimate } from '@workspace/dame-pon-shared/components/FareEstimateCard';
 import { useColors } from '@workspace/dame-pon-shared/hooks/useColors';
 import { useRoadRoute } from '@workspace/dame-pon-shared/hooks/useRoadRoute';
 import { tripRoutePoints } from '@workspace/dame-pon-shared/lib/roadRouting';
@@ -75,6 +76,8 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
             <Text style={[styles.activeEyebrow, { color: colors.mutedForeground }]}>PON ACTIVO</Text>
             <Text style={[styles.activeTitle, { color: colors.foreground }]}>{tripStatus(home.activeTrip.status)}</Text>
             <TripFareSummary trip={home.activeTrip} />
+            {home.activeTrip.fare_final == null && home.activeTrip.fare_estimate == null
+              ? <TripFareEstimate trip={home.activeTrip} scope={userId ?? 'passenger'} audience="passenger" /> : null}
             <Text style={[styles.activeDestination, { color: colors.mutedForeground }]}>
               {home.activeTrip.dropoff_address}
             </Text>
