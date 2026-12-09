@@ -97,6 +97,9 @@ export interface Trip {
   municipio_origen: string | null;
   municipio_destino: string | null;
   arrived_at?: string | null;
+  /** Waiting at pickup, fixed by the server when the trip starts. */
+  wait_seconds?: number | null;
+  wait_fee_cents?: number | null;
   cancelled_at?: string | null;
   cancelled_by?: string | null;
   cancel_reason?: string | null;
@@ -214,7 +217,7 @@ type RideAction =
 
 const DRIVER_COLUMNS = 'id,status,is_online,current_lat,current_lng,updated_at,municipio_base,municipio_activo,municipios_activos';
 const VEHICLE_COLUMNS = 'id,driver_id,make,model,year,color,plate';
-const TRIP_COLUMNS = 'id,status,passenger_id,driver_id,pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,fare_estimate,fare_final,distance_km,requested_at,accepted_at,started_at,completed_at,municipio,allow_cross_municipio,municipio_origen,municipio_destino,arrived_at,cancelled_at,cancelled_by,cancel_reason,payment_status';
+const TRIP_COLUMNS = 'id,status,passenger_id,driver_id,pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,fare_estimate,fare_final,distance_km,requested_at,accepted_at,started_at,completed_at,municipio,allow_cross_municipio,municipio_origen,municipio_destino,arrived_at,wait_seconds,wait_fee_cents,cancelled_at,cancelled_by,cancel_reason,payment_status';
 const PASSENGER_TRIP_COLUMNS = `${TRIP_COLUMNS},passenger_pin`;
 const OPEN_TRIP_COLUMNS = `${TRIP_COLUMNS},requested_vehicle_type`;
 
@@ -1075,6 +1078,28 @@ export async function updateTripStatus(
   }
   if ((result.data as Trip).driver_id !== driverId) {
     return { data: null, error: 'Supabase devolvió una asignación de viaje inválida.' };
+  }
+  return { data: result.data as Trip, error: null };
+}
+
+/** Driver taps "Llegué": starts the waiting clock (1:50 free, then $1.00/min). */
+export async function markDriverArrived(tripId: string, driverId: string): Promise<ServiceResult<Trip>> {
+  const result = await supabase.rpc('driver_arrived', { p_trip_id: tripId }).maybeSingle();
+  if (result.error) {
+    const message = result.error.message ?? '';
+    if (message.includes('driver_not_at_pickup')) {
+      return { data: null, error: 'Todavía no estás en el punto de recogida (a menos de 300 m). Acércate y vuelve a tocar "Llegué".' };
+    }
+    if (message.includes('driver_location_stale')) {
+      return { data: null, error: 'No tenemos tu ubicación reciente. Mantén el GPS activo unos segundos y vuelve a tocar "Llegué".' };
+    }
+    if (result.error.code === 'PGRST202') {
+      return { data: null, error: 'Esta función todavía no está activa en el servidor. Puedes iniciar el viaje con el PIN.' };
+    }
+    return serviceError('update-trip', result.error);
+  }
+  if (!result.data || (result.data as Trip).driver_id !== driverId) {
+    return { data: null, error: 'Este viaje ya no está disponible para actualizarse.' };
   }
   return { data: result.data as Trip, error: null };
 }

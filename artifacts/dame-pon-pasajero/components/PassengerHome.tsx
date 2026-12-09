@@ -9,6 +9,7 @@ import { RideCard } from '@workspace/dame-pon-shared/components/RideCard';
 import { TripCompletionScreen } from '@workspace/dame-pon-shared/components/TripCompletionScreen';
 import { TripFareSummary } from '@workspace/dame-pon-shared/components/TripFareSummary';
 import { TripFareEstimate } from '@workspace/dame-pon-shared/components/FareEstimateCard';
+import { WaitTimer } from '@workspace/dame-pon-shared/components/WaitTimer';
 import { useColors } from '@workspace/dame-pon-shared/hooks/useColors';
 import { useRoadRoute } from '@workspace/dame-pon-shared/hooks/useRoadRoute';
 import { tripRoutePoints } from '@workspace/dame-pon-shared/lib/roadRouting';
@@ -78,6 +79,7 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
             {home.activeTrip.fare_final == null && home.activeTrip.fare_estimate == null
               ? <TripFareEstimate trip={home.activeTrip} scope={userId ?? 'passenger'} audience="passenger" />
               : <TripFareSummary trip={home.activeTrip} />}
+            {home.activeTrip.status === 'arrived' ? <WaitTimer arrivedAt={home.activeTrip.arrived_at} audience="passenger" /> : null}
             <Text style={[styles.activeDestination, { color: colors.mutedForeground }]}>
               {home.activeTrip.dropoff_address}
             </Text>

@@ -20,6 +20,7 @@ import { tripRoutePoints } from '@workspace/dame-pon-shared/lib/roadRouting';
 import { RoadRouteCard } from '@workspace/dame-pon-shared/components/RoadRouteCard';
 import { TripFareSummary } from '@workspace/dame-pon-shared/components/TripFareSummary';
 import { FareEstimateCard, TripFareEstimate } from '@workspace/dame-pon-shared/components/FareEstimateCard';
+import { WaitTimer } from '@workspace/dame-pon-shared/components/WaitTimer';
 
 const coverageOptions: Array<{
   mode: DriverServiceCoverageMode;
@@ -211,9 +212,15 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
             <RoadRouteCard state={road} retry={road.retry}/>
             {road.route ? <FareEstimateCard audience="driver" distanceMeters={road.route.distanceMeters}
               durationSeconds={road.route.durationSeconds} vehicleType={home.activeTrip.requested_vehicle_type ?? 'sedan'}
-              fixedTotal={home.activeTrip.fare_final ?? home.activeTrip.fare_estimate ?? null} />
+              fixedTotal={home.activeTrip.fare_final ?? (typeof home.activeTrip.fare_estimate === 'number'
+                ? home.activeTrip.fare_estimate + (home.activeTrip.wait_fee_cents ?? 0) / 100 : null)} />
               : <TripFareSummary trip={home.activeTrip}/>}
+            {home.activeTrip.status === 'arrived' ? <WaitTimer arrivedAt={home.activeTrip.arrived_at} audience="driver" /> : null}
             <View style={styles.tripActions}>
+              {home.activeTrip.status === 'accepted' ? (
+                <AppButton label="Llegué" variant="secondary" onPress={() => void home.markArrived()}
+                  loading={home.actionLoading} style={styles.tripAction} />
+              ) : null}
               <AppButton
                 label={home.activeTrip.status === 'accepted' || home.activeTrip.status === 'arrived' ? 'Iniciar viaje' : 'Completar viaje'}
                 onPress={() => {

@@ -10,6 +10,7 @@ import {
   getReceivedRatingAverage,
   getTripParticipantDetails,
   isLikelySessionError,
+  markDriverArrived,
   saveDriverSetup,
   setDriverActiveMunicipality,
   getDriverServiceCoverage,
@@ -243,6 +244,19 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
     return success === true;
   }, [applyActiveTrip, handleError, mutate, setup?.driver?.municipio_base, userId, workContext]);
 
+  const markArrived = useCallback(async (): Promise<boolean> => {
+    const trip = activeTripRef.current;
+    if (!userId || !trip || trip.status !== 'accepted') return false;
+    const success = await mutate(async current => {
+      const result = await markDriverArrived(trip.id, userId);
+      if (!current()) return false;
+      if (result.error) { handleError(result.error); return false; }
+      applyActiveTrip(result.data);
+      return true;
+    });
+    return success === true;
+  }, [applyActiveTrip, handleError, mutate, userId]);
+
   const cancel = useCallback(async () => {
     const trip = activeTripRef.current;
     if (!userId || !trip) return;
@@ -327,6 +341,7 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
     toggleOnline,
     accept,
     updateStatus,
+    markArrived,
     cancel,
     saveVehicle,
     chooseMunicipality,
