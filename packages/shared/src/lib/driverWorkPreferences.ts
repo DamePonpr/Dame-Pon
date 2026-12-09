@@ -34,9 +34,14 @@ export function parseDriverWorkContext(value: unknown): DriverWorkContext {
   return row;
 }
 
+// Once the server says the RPC is not installed, stop asking until the app restarts.
+let workContextRpcMissing = false;
+
 export async function getDriverWorkContext(): Promise<DriverWorkResult<DriverWorkContext>> {
+  if (workContextRpcMissing) return { data: null, error: null, available: false };
   try {
     const result = await supabase.rpc('get_driver_work_context');
+    if (result.error && unavailable(result.error)) workContextRpcMissing = true;
     if (result.error) return { data: null, error: unavailable(result.error) ? null : message(result.error), available: !unavailable(result.error) };
     return { data: parseDriverWorkContext(result.data), error: null, available: true };
   } catch (error) {

@@ -218,7 +218,8 @@ const TRIP_COLUMNS = 'id,status,passenger_id,driver_id,pickup_address,pickup_lat
 const PASSENGER_TRIP_COLUMNS = `${TRIP_COLUMNS},passenger_pin`;
 const OPEN_TRIP_COLUMNS = `${TRIP_COLUMNS},requested_vehicle_type`;
 
-const TRIP_RECONCILIATION_INTERVAL_MS = 3_000;
+// Realtime delivers changes immediately; polling is only a safety net.
+const TRIP_RECONCILIATION_INTERVAL_MS = 10_000;
 const actionFallbacks: Record<RideAction, string> = {
   'load-driver': 'No pudimos cargar tu información de conductor.',
   'save-driver': 'No pudimos preparar tu perfil de conductor.',
@@ -379,13 +380,18 @@ export async function getAvailableRideCategories(
   };
 }
 
+const DISPATCH_OFF_COVERAGE: DriverServiceCoverage = { coverageMode: null, activeMunicipality: null, enforcementEnabled: false,
+  geographyReady: false, neighborsReady: false, canChange: false };
+let driverCoverageRpcMissing = false;
+
 export async function getDriverServiceCoverage(): Promise<ServiceResult<DriverServiceCoverage>> {
+  if (driverCoverageRpcMissing) return { data: DISPATCH_OFF_COVERAGE, error: null };
   const result = await supabase.rpc('get_driver_service_coverage');
   if (result.error) {
     // Category dispatch not installed: coverage stays off and cannot be changed.
     if (isMissingRpcError(result.error)) {
-      return { data: { coverageMode: null, activeMunicipality: null, enforcementEnabled: false,
-        geographyReady: false, neighborsReady: false, canChange: false }, error: null };
+      driverCoverageRpcMissing = true;
+      return { data: DISPATCH_OFF_COVERAGE, error: null };
     }
     return serviceError('load-driver-coverage', result.error);
   }
@@ -466,7 +472,13 @@ export async function getReceivedRatingAverage(userId: string): Promise<ServiceR
   return { data: averageReceivedRating(ratings, userId), error: null };
 }
 
+let municipalitiesCache: { at: number; data: Municipality[] } | null = null;
+
 export async function getMunicipalities(): Promise<ServiceResult<Municipality[]>> {
+  // The 78-municipality catalog rarely changes; driver home refreshes often.
+  if (municipalitiesCache && Date.now() - municipalitiesCache.at < 10 * 60_000) {
+    return { data: municipalitiesCache.data, error: null };
+  }
   const result = await supabase
     .from('municipios')
     .select('id,nombre,centro_lat,centro_lng')
@@ -475,7 +487,9 @@ export async function getMunicipalities(): Promise<ServiceResult<Municipality[]>
   if (result.error) {
     return serviceError('load-municipalities', result.error);
   }
-  return { data: (result.data as Municipality[]) ?? [], error: null };
+  const data = (result.data as Municipality[]) ?? [];
+  if (data.length) municipalitiesCache = { at: Date.now(), data };
+  return { data, error: null };
 }
 
 export async function saveDriverSetup(

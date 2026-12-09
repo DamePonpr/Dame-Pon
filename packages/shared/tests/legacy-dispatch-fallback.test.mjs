@@ -73,3 +73,10 @@ test('el conductor ve la cobertura apagada, sin error, si el despacho no está i
   assert.equal(result.data.canChange, false);
   assert.equal(result.data.enforcementEnabled, false);
 });
+
+test('las funciones del despacho que no existen se consultan una sola vez', async () => {
+  const supabase = fakeSupabase();
+  const ride = loadRideService(supabase);
+  for (let i = 0; i < 5; i += 1) await ride.getDriverServiceCoverage();
+  assert.equal(supabase.calls.rpc.filter(name => name === 'get_driver_service_coverage').length, 1);
+});
