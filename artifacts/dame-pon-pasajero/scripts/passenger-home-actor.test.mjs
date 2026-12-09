@@ -40,7 +40,7 @@ function hook(config = {}) {
     { exports, setTimeout, clearTimeout, console, require(name) {
       if (name === 'react') return React;
       if (name === 'expo-location') return { requestForegroundPermissionsAsync: config.permission ?? (async () => ({ status: 'denied' })),
-        hasServicesEnabledAsync: config.services ?? (async () => true), Accuracy: { Balanced: 1 }, getCurrentPositionAsync: config.position ?? (async () => { throw Error('Unexpected GPS'); }), reverseGeocodeAsync: async () => [] };
+        hasServicesEnabledAsync: config.services ?? (async () => true), Accuracy: { Balanced: 1 }, getLastKnownPositionAsync: config.lastKnown ?? (async () => null), getCurrentPositionAsync: config.position ?? (async () => { throw Error('Unexpected GPS'); }), reverseGeocodeAsync: async () => [] };
       if (name === './useAssignedDriverPresence') return { useAssignedDriverPresence: () => ({ location: null }) };
       if (name.endsWith('/rideService')) return service;
       if (name.endsWith('/roadRouting')) return { isPuertoRicoPoint: p => !!p && p.latitude > 17.8 && p.latitude < 18.6 && p.longitude < -65.1 && p.longitude > -68 };

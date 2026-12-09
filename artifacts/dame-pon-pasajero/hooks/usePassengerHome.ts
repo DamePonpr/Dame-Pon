@@ -107,9 +107,13 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
       setLocationMessage('GPS desactivado. Elige un origen manual o activa la ubicación.');
       return;
     }
-    const current=await Promise.race([
+    // A fresh fix the phone already has (under 30 s old, ≤100 m) answers instantly;
+    // otherwise wait up to 20 s for a new one (cold GPS fixes indoors can take >10 s).
+    const recent=await Location.getLastKnownPositionAsync({maxAge:25_000,requiredAccuracy:100}).catch(()=>null);
+    if(!gpsCurrent()) return;
+    const current=recent ?? await Promise.race([
       Location.getCurrentPositionAsync({accuracy:Location.Accuracy.Balanced}),
-      new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('slow')),10_000);}),
+      new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('slow')),20_000);}),
     ]);
     if(!gpsCurrent()) return;
     setLocationServicesDisabled(false);
