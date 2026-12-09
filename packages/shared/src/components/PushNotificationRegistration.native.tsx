@@ -94,7 +94,7 @@ export function PushNotificationRegistration() {
     <View style={styles.overlay}>
       <InlineNotice
         title="Mantente al tanto de tu viaje"
-        message="Dame Pon usa notificaciones para avisarte cuando aceptan tu viaje, el conductor inicia el recorrido o aparece una solicitud cercana."
+        message="Pa’Hora usa notificaciones para avisarte cuando aceptan tu viaje, el conductor inicia el recorrido o aparece una solicitud cercana."
         actionLabel="Permitir notificaciones"
         onAction={() => void allowNotifications()}
       />

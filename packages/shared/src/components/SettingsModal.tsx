@@ -22,7 +22,7 @@ export function SettingsModal({ visible, onClose }: { visible: boolean; onClose:
         <View style={[styles.header, { paddingTop: insets.top + 12, borderBottomColor: colors.border }]}>
           <View>
             <Text style={[styles.title, { color: colors.foreground }]}>Configuración</Text>
-            <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>Personaliza cómo ves Dame Pon.</Text>
+            <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>Personaliza cómo ves Pa’Hora.</Text>
           </View>
           <Pressable
             accessibilityLabel="Cerrar configuración"

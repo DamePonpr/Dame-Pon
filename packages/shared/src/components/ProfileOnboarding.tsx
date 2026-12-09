@@ -170,7 +170,7 @@ export function ProfileOnboarding({ role }: { role: BrandLogoRole }) {
       </View>
 
       {notice ? <InlineNotice title={notice.title} message={notice.message} /> : null}
-      <AppButton label="Continuar a Dame Pon" onPress={() => void finish()} loading={loading} />
+      <AppButton label="Continuar a Pa’Hora" onPress={() => void finish()} loading={loading} />
       <Text style={[styles.footer, { color: colors.mutedForeground }]}>Puedes completar la foto y la tarjeta después desde tu perfil.</Text>
     </ScrollView>
   );

@@ -64,7 +64,7 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
         </View>
 
         <View style={styles.greeting}>
-          <Text style={[styles.eyebrow, { color: colors.mutedForeground }]}>DAME PON</Text>
+          <Text style={[styles.eyebrow, { color: colors.mutedForeground }]}>PA’HORA</Text>
           <Text style={[styles.title, { color: colors.foreground }]}>Hola, {firstName}</Text>
         </View>
 

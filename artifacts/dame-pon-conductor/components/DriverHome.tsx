@@ -67,7 +67,7 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
 
   return (
     <RideLayout
-      title="Dame Pon"
+      title="Pa’Hora"
       snapPoints={['45%', '90%']}
       map={<LiveRideMap passengerLocation={null} driverLocation={home.driverLocation} pickupLocation={null}
         route={road.route} routePoints={points} cameraBottomPadding={Math.round(viewport.height*.45)+24}/>}

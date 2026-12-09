@@ -12,7 +12,7 @@ export function BrandMark({ compact = false }: { compact?: boolean }) {
         style={[styles.icon, compact && styles.compactIcon]}
       />
       <View>
-        <Text style={[styles.name, { color: colors.foreground }, compact && styles.compactName]}>Dame Pon</Text>
+        <Text style={[styles.name, { color: colors.foreground }, compact && styles.compactName]}>Pa’Hora</Text>
         {!compact ? <Text style={[styles.tagline, { color: colors.mutedForeground }]}>Muévete a tu manera</Text> : null}
       </View>
     </View>

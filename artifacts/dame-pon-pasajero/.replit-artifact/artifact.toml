@@ -1,6 +1,6 @@
 kind = "mobile"
 previewPath = "/dame-pon-pasajero/"
-title = "Dame Pon"
+title = "Pa’Hora"
 description = "App móvil de pasajeros para solicitar y seguir viajes municipales con Supabase."
 version = "1.0.0"
 id = "artifacts/dame-pon-pasajero"

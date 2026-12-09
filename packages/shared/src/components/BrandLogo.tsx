@@ -54,7 +54,7 @@ export function BrandLogo({
 
   return (
     <View
-      accessibilityLabel={`Logo de Dame Pon ${isPassenger ? 'pasajero' : 'conductor'}`}
+      accessibilityLabel={`Logo de Pa’Hora ${isPassenger ? 'pasajero' : 'conductor'}`}
       style={[
         styles.container,
         {

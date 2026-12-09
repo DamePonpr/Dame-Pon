@@ -1,6 +1,6 @@
 kind = "mobile"
 previewPath = "/dame-pon-conductor/"
-title = "Dame Pon Conductor"
+title = "Pa’Hora Conductor"
 description = "App móvil de conductores para completar el registro, gestionar disponibilidad y atender viajes municipales."
 version = "1.0.0"
 id = "artifacts/dame-pon-conductor"

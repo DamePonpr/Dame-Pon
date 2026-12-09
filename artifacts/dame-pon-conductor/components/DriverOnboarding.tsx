@@ -401,7 +401,7 @@ export function DriverOnboarding() {
         ) : null}
 
         {step === 6 ? (
-          <OnboardingCard title="Términos de Dame Pon" copy="Abre cada documento, léelo y acepta electrónicamente. Los textos están marcados como borrador pendiente de revisión legal.">
+          <OnboardingCard title="Términos de Pa’Hora" copy="Abre cada documento, léelo y acepta electrónicamente. Los textos están marcados como borrador pendiente de revisión legal.">
             {DRIVER_AGREEMENTS.map((agreement) => {
               const accepted = state.acceptedAgreementKeys.includes(agreement.key);
               return (

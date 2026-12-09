@@ -22,7 +22,7 @@ export function LegacyBookingRedirect() {
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background, gap: 10 }}>
       <ActivityIndicator color={colors.primary} />
       <Text style={{ color: colors.mutedForeground, fontFamily: 'Jakarta', fontSize: 13 }}>
-        Abriendo la reserva de Dame Pon…
+        Abriendo la reserva de Pa’Hora…
       </Text>
     </View>
   );

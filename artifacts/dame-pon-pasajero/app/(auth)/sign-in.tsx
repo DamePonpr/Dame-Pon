@@ -39,7 +39,7 @@ export default function SignIn() {
       <View style={[styles.screen, { backgroundColor: colors.background }]}>
         <View style={[styles.hero, { backgroundColor: colors.background }]}>
           <BrandLogo role="pasajero" style={styles.heroLogo} />
-          <Text style={[styles.heroTitle, { color: colors.foreground }]}>Bienvenido a Dame Pon</Text>
+          <Text style={[styles.heroTitle, { color: colors.foreground }]}>Bienvenido a Pa’Hora</Text>
           <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }]}>Viajes claros y seguros en tu municipio</Text>
         </View>
         <View style={styles.form}>

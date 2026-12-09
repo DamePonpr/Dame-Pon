@@ -5,8 +5,8 @@ import type { UserRole } from '../lib/roles';
 import { useAuth } from '../context/AuthContext';
 
 const appLinks: Record<UserRole, { scheme: string; label: string }> = {
-  pasajero: { scheme: 'dame-pon-pasajero://', label: 'Dame Pon Pasajero' },
-  conductor: { scheme: 'dame-pon-conductor://', label: 'Dame Pon Conductor' },
+  pasajero: { scheme: 'dame-pon-pasajero://', label: 'Pa’Hora' },
+  conductor: { scheme: 'dame-pon-conductor://', label: 'Pa’Hora Conductor' },
 };
 
 export function RoleMismatchScreen({ expectedRole }: { expectedRole: UserRole }) {

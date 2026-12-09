@@ -63,7 +63,7 @@ export default function SignUp() {
         <View style={[styles.hero, { backgroundColor: colors.background }]}>
           <BrandLogo role="conductor" style={styles.heroLogo} />
           <Text style={[styles.heroTitle, { color: colors.foreground }]}>Crea tu cuenta</Text>
-          <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }]}>Regístrate como conductor en Dame Pon</Text>
+          <Text style={[styles.heroSubtitle, { color: colors.mutedForeground }]}>Regístrate como conductor en Pa’Hora</Text>
         </View>
         <View style={styles.form}>
           <InputField label="Nombre completo" placeholder="Tu nombre" icon={icons.person} value={form.name} onChangeText={(value) => setForm({ ...form, name: value })} />

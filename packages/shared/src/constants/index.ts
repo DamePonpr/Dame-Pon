@@ -64,7 +64,7 @@ export const onboarding = [
     id: 1,
     title: "Tu viaje comienza con un toque",
     description:
-      "Dame Pon conecta tu municipio con viajes claros y seguros.",
+      "Pa’Hora conecta tu municipio con viajes claros y seguros.",
   },
   {
     id: 2,

@@ -2,7 +2,7 @@
 import { isPuertoRicoPoint, routeMatches, type RoadRoute } from './roadRouting';
 import { quoteMatches, type FareQuote, type QuotePoint } from './quotePolicy';
 
-export const SUPPORTED_PASSENGER_CATEGORIES = [{ id: 'sedan', name: 'Dame Pon', vehicleType: 'sedan' }] as const;
+export const SUPPORTED_PASSENGER_CATEGORIES = [{ id: 'sedan', name: 'Pa’Hora', vehicleType: 'sedan' }] as const;
 export const SUPPORTED_PASSENGER_PAYMENT_METHODS = [{ id: 'cash', name: 'Efectivo' }] as const;
 export interface PassengerTripPlan {
   userId: string | undefined;

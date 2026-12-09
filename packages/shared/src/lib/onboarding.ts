@@ -45,8 +45,8 @@ export interface DriverVehicleDraft {
 export const DRIVER_AGREEMENTS = [
   {
     key: 'terms_of_service',
-    title: 'Términos de uso de Dame Pon',
-    body: 'BORRADOR pendiente de revisión legal\n\nEstos términos describen el uso de la plataforma Dame Pon, las responsabilidades de sus participantes y las reglas de servicio.',
+    title: 'Términos de uso de Pa’Hora',
+    body: 'BORRADOR pendiente de revisión legal\n\nEstos términos describen el uso de la plataforma Pa’Hora, las responsabilidades de sus participantes y las reglas de servicio.',
   },
   {
     key: 'driver_service',
@@ -56,7 +56,7 @@ export const DRIVER_AGREEMENTS = [
   {
     key: 'privacy',
     title: 'Aviso de privacidad',
-    body: 'BORRADOR pendiente de revisión legal\n\nDame Pon utiliza los datos necesarios para coordinar viajes, revisar documentos y proteger a la comunidad.',
+    body: 'BORRADOR pendiente de revisión legal\n\nPa’Hora utiliza los datos necesarios para coordinar viajes, revisar documentos y proteger a la comunidad.',
   },
   {
     key: 'safety',

@@ -106,7 +106,7 @@ export function MunicipalityPicker({
             <View style={styles.sheetHeader}>
               <View style={styles.sheetTitleWrap}>
                 <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Elige tu municipio</Text>
-                <Text style={[styles.sheetSubtitle, { color: colors.mutedForeground }]}>Busca en el catálogo de Dame Pon.</Text>
+                <Text style={[styles.sheetSubtitle, { color: colors.mutedForeground }]}>Busca en el catálogo de Pa’Hora.</Text>
               </View>
               <Pressable
                 accessibilityLabel="Cerrar municipios"

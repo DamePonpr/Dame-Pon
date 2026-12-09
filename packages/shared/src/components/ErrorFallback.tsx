@@ -54,7 +54,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
         showsVerticalScrollIndicator
       >
         <Text style={[styles.title, { color: colors.foreground }]}>
-          Dame Pon encontró un error
+          Pa’Hora encontró un error
         </Text>
 
         <Text style={[styles.message, { color: colors.mutedForeground }]}>

@@ -199,7 +199,7 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
           activate(userId); dispatch(userId, { type: 'stage', stage: scoped && draft.uncertain ? 'review' : 'plan' });
         }} style={[styles.where, { backgroundColor: colors.secondary }]}><Feather name="search" size={24} color={colors.primary} />
           <Text style={[styles.whereText, { color: colors.foreground }]}>{scoped && draft.uncertain ? 'Revisar solicitud pendiente' : '¿A dónde vas?'}</Text></Pressable>
-        <Text style={[styles.copy, { color: colors.mutedForeground }]}>Planifica el recorrido antes de solicitar tu Dame Pon.</Text>
+        <Text style={[styles.copy, { color: colors.mutedForeground }]}>Planifica el recorrido antes de pedir tu viaje.</Text>
         {errorNotice}
         {home.loading ? <Text style={{ color: colors.mutedForeground }}>Cargando tus viajes…</Text> : null}
         {!home.tripLoadReady && !home.loading ? <AppButton label="Reintentar conexión" variant="secondary" onPress={home.retry} /> : null}
@@ -213,7 +213,7 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
       <View style={[styles.reviewBack, { top: insets.top + 12 }]}>{backButton('passenger-review-back')}</View>
       <PassengerRideSheet expanded={expanded} onExpandedChange={setExpanded} bottomInset={bottomInset}
         footer={<View style={{ gap: 6 }}>{!home.tripLoadReady ? <Text style={[styles.copy, { color: colors.mutedForeground }]}>Comprobando tu viaje activo…</Text> : null}
-           <AppButton testID="passenger-confirm-trip" label={draft.uncertain ? 'Comprobar solicitud' : 'Confirmar y solicitar Dame Pon'}
+           <AppButton testID="passenger-confirm-trip" label={draft.uncertain ? 'Comprobar solicitud' : 'Confirmar y pedir viaje'}
              loading={draft.submitting || home.actionLoading} disabled={!home.tripLoadReady || (!draft.uncertain && (!validity.ready || !selectedCategoryAvailable || availability.loading))} onPress={() => void confirm()} />
         </View>}>
         <Pressable testID="passenger-edit-addresses" accessibilityRole="button" disabled={locked}

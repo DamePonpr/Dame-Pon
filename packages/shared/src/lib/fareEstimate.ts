@@ -2,6 +2,12 @@ import { supabase } from './supabase';
 import type { VehicleType } from './rideService';
 
 export const METERS_PER_MILE = 1609.344;
+export const BRAND_NAME = 'Pa’Hora';
+
+/** Fare rule names in the database may still say "Dame Pon"; show the current brand. */
+export function brandFareName(name: string) {
+  return name.replace(/^Dame Pon/i, BRAND_NAME);
+}
 
 export interface FareRule {
   vehicleType: VehicleType;
@@ -122,7 +128,7 @@ export async function loadFareConfig(force = false): Promise<{ data: FareConfig 
   if (rulesResult.error) return { data: null, error: 'No pudimos cargar las tarifas.' };
   const rules = (rulesResult.data ?? []).map((row): FareRule => ({
     vehicleType: row.vehicle_type as VehicleType,
-    name: String(row.nombre ?? 'Dame Pon'),
+    name: brandFareName(String(row.nombre ?? 'Dame Pon')),
     baseCents: Number(row.base_cents),
     perKmCents: Number(row.per_km_cents),
     perMinCents: Number(row.per_min_cents),

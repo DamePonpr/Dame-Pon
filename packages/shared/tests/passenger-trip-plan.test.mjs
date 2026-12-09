@@ -29,7 +29,7 @@ function quote(patch = {}) {
 }
 const code = (input, expected, time = now) => assert.equal(policy.validatePassengerTripPlan(input, time).errorCode, expected);
 test('solo sedan y efectivo: sin inventar categoría, asientos, recogida ni precio', () => {
-  assert.deepEqual(JSON.parse(JSON.stringify(policy.SUPPORTED_PASSENGER_CATEGORIES)), [{ id: 'sedan', name: 'Dame Pon', vehicleType: 'sedan' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(policy.SUPPORTED_PASSENGER_CATEGORIES)), [{ id: 'sedan', name: 'Pa’Hora', vehicleType: 'sedan' }]);
   assert.deepEqual(JSON.parse(JSON.stringify(policy.SUPPORTED_PASSENGER_PAYMENT_METHODS)), [{ id: 'cash', name: 'Efectivo' }]);
   assert.equal(policy.validatePassengerTripPlan(plan(), now).ready, true);
   code(plan({ categoryId: 'luxury' }), 'category_unavailable');

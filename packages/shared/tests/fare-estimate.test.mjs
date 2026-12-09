@@ -58,3 +58,10 @@ test('con precio fijo del servidor, "Tú recibes" sale de ese precio', () => {
   assert.equal(e.driverCents, 1490);
   assert.equal(e.platformCents, 658);
 });
+
+test('los nombres de tarifa guardados como "Dame Pon" se muestran con la marca Pa’Hora', () => {
+  const { brandFareName } = mod.exports;
+  assert.equal(brandFareName('Dame Pon'), 'Pa’Hora');
+  assert.equal(brandFareName('Dame Pon XL'), 'Pa’Hora XL');
+  assert.equal(brandFareName('Otra regla'), 'Otra regla');
+});

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Dame Pon",
+    "name": "Pa’Hora",
     "slug": "dame-pon-pasajero",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -33,7 +33,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Dame Pon usa tu ubicación para coordinar el punto de recogida y mostrar el conductor en el mapa durante el viaje."
+          "locationWhenInUsePermission": "Pa’Hora usa tu ubicación para coordinar el punto de recogida y mostrar el conductor en el mapa durante el viaje."
         }
       ],
       [
