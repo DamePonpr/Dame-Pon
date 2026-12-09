@@ -1,4 +1,6 @@
 import { createMapTransport, isPuertoRicoPoint, PHOTON_URL, PR_BBOX, RouteError } from './roadRouting';
+export const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
+const [W,S,E,N] = PR_BBOX.split(',');
 export interface AddressResult { latitude: number; longitude: number; address: string }
 export function photonAddresses(json: any): AddressResult[] {
   if (!Array.isArray(json?.features)) throw new RouteError('unavailable');
@@ -21,7 +23,30 @@ export function photonAddresses(json: any): AddressResult[] {
   }
   return [...found.values()];
 }
-export function createAddressSearch(transport = createMapTransport(), now = Date.now) {
+const AREA_TYPES = ['city','town','village','state','county','country','municipality','suburb','district',
+  'administrative','postcode','postal_code','island','hamlet','locality','neighbourhood','quarter','region'];
+/** Backup provider (OpenStreetMap Nominatim) used only when Photon is slow or down. */
+export function nominatimAddresses(json: any): AddressResult[] {
+  if (!Array.isArray(json)) throw new RouteError('unavailable');
+  const found = new Map<string,AddressResult>();
+  for (const item of json) {
+    const latitude = Number(item?.lat), longitude = Number(item?.lon);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || !isPuertoRicoPoint({latitude,longitude})) continue;
+    if (item.category==='boundary' || item.addresstype && AREA_TYPES.includes(item.addresstype)
+      || (item.category==='place' && !['house','isolated_dwelling'].includes(item.type))) continue;
+    const a = item.address ?? {};
+    const street = [a.house_number,a.road].filter(Boolean).join(' ');
+    const address = [...new Set([item.name,street,a.city ?? a.town ?? a.village ?? a.municipality,a.postcode,'Puerto Rico']
+      .filter((v): v is string => typeof v === 'string' && !!v.trim()))].join(', ');
+    if (!item.name && !street) continue;
+    found.set(`${address}:${longitude}:${latitude}`,{latitude,longitude,address});
+  }
+  return [...found.values()];
+}
+const nominatimUrl = (q: string) => `${NOMINATIM_URL}?q=${encodeURIComponent(q)}&format=jsonv2&addressdetails=1`
+  + `&countrycodes=pr&limit=6&accept-language=es&bounded=1&viewbox=${W},${N},${E},${S}`;
+export function createAddressSearch(transport = createMapTransport(fetch, 6_000), now = Date.now,
+  backup: ((url: string, signal?: AbortSignal) => Promise<any>) | null = createMapTransport(fetch, 8_000)) {
   const cache = new Map<string,{at:number;results:AddressResult[]}>();
   return async (query: string, signal?: AbortSignal) => {
     if (signal?.aborted) throw new RouteError('cancelled');
@@ -31,9 +56,19 @@ export function createAddressSearch(transport = createMapTransport(), now = Date
     const key = trimmed.toLocaleLowerCase('es-PR');
     const previous = cache.get(key);
     if (previous && now()-previous.at<5*60_000) return previous.results.map(v=>({...v}));
-    const json = await transport(`${PHOTON_URL}?q=${encodeURIComponent(`${trimmed}, Puerto Rico`)}&limit=6&bbox=${PR_BBOX}`,signal);
-    if (signal?.aborted) throw new RouteError('cancelled');
-    const results = photonAddresses(json);
+    let results: AddressResult[];
+    try {
+      const json = await transport(`${PHOTON_URL}?q=${encodeURIComponent(`${trimmed}, Puerto Rico`)}&limit=6&bbox=${PR_BBOX}`,signal);
+      if (signal?.aborted) throw new RouteError('cancelled');
+      results = photonAddresses(json);
+    } catch (error) {
+      if (signal?.aborted || !backup || !(error instanceof RouteError)
+        || !['slow','unavailable','offline'].includes(error.code)) throw error;
+      // Photon's free public server is often slow: ask the backup before giving up.
+      const json = await backup(nominatimUrl(trimmed),signal);
+      if (signal?.aborted) throw new RouteError('cancelled');
+      results = nominatimAddresses(json);
+    }
     cache.delete(key); cache.set(key,{at:now(),results});
     while(cache.size>32) cache.delete(cache.keys().next().value!);
     return results.map(v=>({...v}));

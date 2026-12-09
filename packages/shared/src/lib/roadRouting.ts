@@ -78,7 +78,7 @@ export function createMapTransport(fetcher: typeof fetch = fetch, timeoutMs = 8_
       const timer = setTimeout(() => { timedOut = true; controller.abort();rejectStop(new RouteError('slow')); }, timeoutMs);
       try {
         const headers: Record<string,string> = { Accept: 'application/json' };
-        if (!(globalThis as { document?: unknown }).document) headers['User-Agent'] = 'DamePon/Phase3 (interactive Puerto Rico maps)';
+        if (!(globalThis as { document?: unknown }).document) headers['User-Agent'] = 'PaHora/1.0 (pahorapr@gmail.com; Puerto Rico rides)';
         const work=async()=>{
         const response = await fetcher(url, { headers, signal: controller.signal });
         const text = await response.text();

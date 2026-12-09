@@ -175,6 +175,25 @@ test('Photon cachea consultas normalizadas y cancela resultados tardíos sin gua
   await assert.rejects(pending,error=>error.code==='cancelled');
   await pendingSearch('Plaza');assert.equal(delayedCalls,2);
 });
+test('si Photon tarda, la búsqueda usa Nominatim como respaldo y filtra municipios',async()=>{
+  const {createAddressSearch}=addressModule();
+  const {RouteError}=road;
+  const urls=[];
+  const slow=async(url)=>{urls.push(url);throw new RouteError('slow');};
+  const backup=async(url)=>{urls.push(url);return [
+    {lat:'18.4655',lon:'-66.1057',name:'San Juan',category:'boundary',type:'administrative',addresstype:'city',address:{}},
+    {lat:'18.4663',lon:'-66.1185',name:'Castillo San Felipe del Morro',category:'tourism',type:'attraction',addresstype:'tourism',address:{road:'Calle Norzagaray',city:'San Juan',postcode:'00901'}},
+    {lat:'25.7',lon:'-80.2',name:'Miami',category:'amenity',type:'cafe',address:{}},
+  ];};
+  const results=await createAddressSearch(slow,Date.now,backup)('San Juan');
+  assert.equal(results.length,1);
+  assert.match(results[0].address,/Castillo San Felipe del Morro, Calle Norzagaray, San Juan, 00901, Puerto Rico/);
+  assert.match(urls[1],/nominatim\.openstreetmap\.org\/search\?q=San%20Juan&.*countrycodes=pr/);
+  const failing=async()=>{throw new RouteError('slow');};
+  await assert.rejects(createAddressSearch(failing,Date.now,failing)('Plaza'),e=>e.code==='slow');
+  const controller=new AbortController();controller.abort();
+  await assert.rejects(createAddressSearch(slow,Date.now,backup)('Plaza',controller.signal),e=>e.code==='cancelled');
+});
 test('conductor usa extremos del viaje, no ubicación privada/GPS como origen implícito',()=>{
   assert.deepEqual(road.tripRoutePoints({pickup_lat:18.45,pickup_lng:-66.1,dropoff_lat:18.44,dropoff_lng:-66.09}),
     {origin:A,destination:B});
