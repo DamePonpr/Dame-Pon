@@ -1,0 +1,69 @@
+name: Panel de administración (GitHub Pages)
+
+# Publishes artifacts/dame-pon-admin as a static site. The panel answers its own
+# /api/admin/* calls in the browser (src/lib/standalone-api.ts) using the signed-in
+# admin's JWT and the PUBLIC Supabase publishable key; the database enforces access.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'claude/**']
+    paths:
+      - 'artifacts/dame-pon-admin/**'
+      - 'lib/api-client-react/**'
+      - 'lib/api-zod/**'
+      - '.github/workflows/admin-pages.yml'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: admin-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Load public Supabase config
+        run: |
+          set -a; . artifacts/dame-pon-pasajero/.env.production; set +a
+          test -n "$EXPO_PUBLIC_SUPABASE_URL"
+          case "$EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY" in sb_publishable_*) ;; *) echo "Solo se permite la clave pública"; exit 1;; esac
+          {
+            echo "VITE_ADMIN_STANDALONE=true"
+            echo "VITE_SUPABASE_URL=$EXPO_PUBLIC_SUPABASE_URL"
+            echo "VITE_SUPABASE_PUBLISHABLE_KEY=$EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: artifacts/dame-pon-admin
+        env:
+          PORT: '5173'
+          BASE_PATH: /${{ github.event.repository.name }}/
+          NODE_ENV: production
+        run: |
+          pnpm run build
+          cp dist/public/index.html dist/public/404.html
+          touch dist/public/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: artifacts/dame-pon-admin/dist/public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
