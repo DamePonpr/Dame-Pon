@@ -75,7 +75,7 @@ export function FullScreen({ eyebrow, title, children, tone = 'navy' }: { eyebro
       {tone === 'tape' && <div className="stripe-tape absolute inset-x-0 top-0 h-2" />}
       <div className="relative mx-auto flex min-h-[100dvh] max-w-5xl flex-col px-6 py-8 sm:px-10">
         <header className="flex items-center gap-3">
-          <img src={MARK_WHITE} alt="Dame Pon" className="h-8 w-auto" />
+          <img src={MARK_WHITE} alt="Pa’Hora" className="h-8 w-auto" />
           <span className="text-xs font-semibold uppercase tracking-[0.2em] text-sidebar-foreground/60">Administración</span>
         </header>
         <main className="rise flex flex-1 flex-col justify-center py-12">
@@ -93,7 +93,7 @@ export function SessionCheck({ label }: { label: string }) {
   return (
     <div className="grid min-h-[100dvh] place-items-center bg-sidebar" data-testid="state-loading">
       <div className="flex flex-col items-center gap-5">
-        <img src={MARK_WHITE} alt="Dame Pon" className="h-10 w-auto animate-pulse" />
+        <img src={MARK_WHITE} alt="Pa’Hora" className="h-10 w-auto animate-pulse" />
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-sidebar-foreground/60">{label}</p>
       </div>
     </div>

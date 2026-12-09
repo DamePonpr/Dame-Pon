@@ -118,7 +118,7 @@ function SessionGate() {
   if (status === 403 || (session.data && (session.data.role !== 'admin' || session.data.schemaVersion !== 'phase5-v1'))) {
     return (
       <FullScreen eyebrow="Acceso denegado" title="Tu cuenta no tiene permiso de administración." tone="tape">
-        <p className="text-sidebar-foreground/80">Iniciaste sesión correctamente, pero el servidor no reconoce esta cuenta como administradora de Dame Pon. Si crees que es un error, contacta a la coordinación de operaciones.</p>
+        <p className="text-sidebar-foreground/80">Iniciaste sesión correctamente, pero el servidor no reconoce esta cuenta como administradora de Pa’Hora. Si crees que es un error, contacta a la coordinación de operaciones.</p>
         <button data-testid="button-signout-denied" onClick={() => void signOut()} className={`${btn} mt-6 bg-sidebar-primary text-sidebar-primary-foreground`}>Cerrar sesión</button>
       </FullScreen>
     );
@@ -146,7 +146,7 @@ function ConfigGate() {
   if (config.isLoading) return <SessionCheck label="Consultando configuración" />;
   if (config.isError) {
     return (
-      <FullScreen eyebrow="Sin conexión" title="No pudimos contactar el servidor de Dame Pon.">
+      <FullScreen eyebrow="Sin conexión" title="No pudimos contactar el servidor de Pa’Hora.">
         <p className="text-sidebar-foreground/80">{errorMessage(config.error)}</p>
         <button data-testid="button-retry-config" disabled={config.isFetching} onClick={() => void config.refetch()} className={`${btn} mt-6 bg-sidebar-primary text-sidebar-primary-foreground`}>{config.isFetching ? 'Intentando…' : 'Reintentar'}</button>
       </FullScreen>

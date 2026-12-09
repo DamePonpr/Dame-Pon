@@ -22,9 +22,9 @@ export function Shell({ actorId, onSignOut, signingOut, children }: { actorId: s
     <div className="min-h-[100dvh] lg:grid lg:grid-cols-[248px_1fr]">
       <aside className="sticky top-0 z-30 bg-sidebar text-sidebar-foreground lg:h-[100dvh]">
         <div className="flex items-center gap-3 px-5 py-4 lg:py-6">
-          <img src={MARK_WHITE} alt="Dame Pon" className="h-7 w-auto" />
+          <img src={MARK_WHITE} alt="Pa’Hora" className="h-7 w-auto" />
           <div className="leading-tight">
-            <p className="font-display text-sm font-bold text-sidebar-accent-foreground">Dame Pon</p>
+            <p className="font-display text-sm font-bold text-sidebar-accent-foreground">Pa’Hora</p>
             <p className="text-[10px] uppercase tracking-[0.18em] text-sidebar-foreground/60">Mesa de operaciones</p>
           </div>
           <button
