@@ -115,6 +115,8 @@ test('campos básicos inválidos bloquean el registro antes de cualquier consult
     ['email', 'invalido', 'INVALID_EMAIL'],
     ['email', 'a b@example.invalid', 'INVALID_EMAIL'],
     ['password', '12345', 'INVALID_PASSWORD'],
+    ['password', 'abcdefgh', 'INVALID_PASSWORD'],
+    ['password', '12345678', 'INVALID_PASSWORD'],
   ]) {
     const client = backend();
     assert.equal((await prepareRegistration(client, { ...valid, [field]: value }, 'conductor')).error, error);

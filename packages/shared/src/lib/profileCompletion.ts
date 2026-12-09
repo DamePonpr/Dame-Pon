@@ -120,7 +120,8 @@ export async function prepareRegistration(
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email?.trim() ?? '')) {
     return invalid('INVALID_EMAIL');
   }
-  if (typeof input.password !== 'string' || input.password.length < 6) {
+  if (typeof input.password !== 'string' || input.password.length < 8
+    || !/[A-Za-zÁÉÍÓÚÑáéíóúñ]/.test(input.password) || !/\d/.test(input.password)) {
     return invalid('INVALID_PASSWORD');
   }
   const phone = normalizePhoneForRole(input.phone, appRole);
@@ -171,7 +172,7 @@ export function registrationErrorMessage(error: string, role: PhoneRole) {
     REGISTRATION_ROLE_MISMATCH: 'Esta app solo permite registrar cuentas de su propio rol.',
     INVALID_FULL_NAME: 'Escribe tu nombre completo.',
     INVALID_EMAIL: 'Escribe un correo electrónico válido.',
-    INVALID_PASSWORD: 'La contraseña debe tener al menos 6 caracteres.',
+    INVALID_PASSWORD: 'La contraseña debe tener al menos 8 caracteres, con letras y números.',
     INVALID_PHONE: role === 'conductor'
       ? 'Usa un teléfono válido de Puerto Rico con código 787 o 939.'
       : 'Escribe un teléfono válido; para otros países incluye el código internacional.',
