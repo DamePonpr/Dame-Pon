@@ -182,7 +182,10 @@ test('conductor usa extremos del viaje, no ubicación privada/GPS como origen im
   assert.equal(road.isPuertoRicoPoint(road.tripRoutePoints({pickup_lat:null,pickup_lng:null,dropoff_lat:18,dropoff_lng:-66}).origin),false);
   const api=readFileSync(new URL('../src/lib/rideService.ts',import.meta.url),'utf8');
   const insert=api.slice(api.indexOf('export async function requestTrip('),api.indexOf('export async function getPassengerActiveTrip('));
-  assert.doesNotMatch(insert,/durationSeconds|distanceMeters|route_geometry|fare_estimate\s*:/);
+  // The app may send route length/time (the server re-checks them against the
+  // straight line and computes the fare itself), never a price or geometry.
+  assert.doesNotMatch(insert,/route_geometry|fare_estimate\s*:|fare_final\s*:|fare_breakdown\s*:/);
+  assert.match(insert,/route_distance_m:[\s\S]*route_duration_s:/);
   const passenger=readFileSync(new URL('../../../artifacts/dame-pon-pasajero/components/PassengerHome.tsx',import.meta.url),'utf8');
   assert.match(passenger,/<PassengerTripPlanner/);
   const planner=readFileSync(new URL('../../../artifacts/dame-pon-pasajero/components/PassengerTripPlanner.tsx',import.meta.url),'utf8');

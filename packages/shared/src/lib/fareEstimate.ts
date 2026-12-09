@@ -34,6 +34,7 @@ export interface FareEstimate {
   totalCents: number;
   driverCents: number;
   platformCents: number;
+  commissionPct: number;
 }
 
 const DEFAULT_SETTINGS: FareSettings = {
@@ -86,7 +87,16 @@ export function estimateFare(
     totalCents: rideCents + insuranceCents,
     driverCents,
     platformCents: rideCents - driverCents + insuranceCents,
+    commissionPct: pct,
   };
+}
+
+/** Applies a server-fixed total (fare_estimate/fare_final) to a route estimate. */
+export function withFixedTotal(estimate: FareEstimate, totalCents: number): FareEstimate {
+  if (!Number.isSafeInteger(totalCents) || totalCents < 0) return estimate;
+  const rideCents = Math.max(0, totalCents - estimate.insuranceCents);
+  const driverCents = Math.round(rideCents * (100 - estimate.commissionPct) / 100);
+  return { ...estimate, rideCents, totalCents, driverCents, platformCents: totalCents - driverCents };
 }
 
 export function formatUsd(cents: number) {

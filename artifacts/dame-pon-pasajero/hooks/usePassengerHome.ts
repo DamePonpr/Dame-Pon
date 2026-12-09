@@ -338,6 +338,7 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
           // Classic request when category dispatch is not installed.
           vehicleType: snapshot.categoryId === 'sedan' && !legacyDispatch ? 'sedan' : undefined,
           idempotencyKey: snapshot.requestId,
+          route: snapshot.route ? { distanceMeters: snapshot.route.distanceMeters, durationSeconds: snapshot.route.durationSeconds } : null,
         });
       if (!currentActor(token)) return;
       ++dataVersion.current;

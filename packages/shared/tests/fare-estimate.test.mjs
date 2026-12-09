@@ -50,3 +50,11 @@ test('datos de ruta inválidos no producen precio', () => {
   assert.equal(estimateFare(damePon, settings, NaN, 60), null);
   assert.equal(estimateFare(damePon, settings, -1, 60), null);
 });
+
+test('con precio fijo del servidor, "Tú recibes" sale de ese precio', () => {
+  const { withFixedTotal } = mod.exports;
+  const e = withFixedTotal(estimateFare(damePon, settings, 26_000, 1500), 2148);
+  assert.equal(e.totalCents, 2148);
+  assert.equal(e.driverCents, 1490);
+  assert.equal(e.platformCents, 658);
+});

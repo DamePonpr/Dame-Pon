@@ -209,9 +209,10 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
               {home.activeTrip.pickup_address || home.activeTrip.municipio_origen || 'Origen'} → {home.activeTrip.dropoff_address || home.activeTrip.municipio_destino || 'Destino'}
             </Text>
             <RoadRouteCard state={road} retry={road.retry}/>
-            <TripFareSummary trip={home.activeTrip}/>
             {road.route ? <FareEstimateCard audience="driver" distanceMeters={road.route.distanceMeters}
-              durationSeconds={road.route.durationSeconds} vehicleType={home.activeTrip.requested_vehicle_type ?? 'sedan'} /> : null}
+              durationSeconds={road.route.durationSeconds} vehicleType={home.activeTrip.requested_vehicle_type ?? 'sedan'}
+              fixedTotal={home.activeTrip.fare_final ?? home.activeTrip.fare_estimate ?? null} />
+              : <TripFareSummary trip={home.activeTrip}/>}
             <View style={styles.tripActions}>
               <AppButton
                 label={home.activeTrip.status === 'accepted' || home.activeTrip.status === 'arrived' ? 'Iniciar viaje' : 'Completar viaje'}

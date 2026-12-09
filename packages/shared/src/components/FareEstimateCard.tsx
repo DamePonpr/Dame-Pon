@@ -3,21 +3,27 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useColors } from '../hooks/useColors';
 import { useFareEstimate } from '../hooks/useFareEstimate';
 import { useRoadRoute } from '../hooks/useRoadRoute';
-import { formatUsd } from '../lib/fareEstimate';
+import { formatUsd, withFixedTotal } from '../lib/fareEstimate';
 import { tripRoutePoints } from '../lib/roadRouting';
 import type { VehicleType } from '../lib/rideService';
 
 type Audience = 'passenger' | 'driver';
 
-export function FareEstimateCard({ distanceMeters, durationSeconds, vehicleType = 'sedan', audience, compact = false }: {
+export function FareEstimateCard({ distanceMeters, durationSeconds, vehicleType = 'sedan', audience, compact = false, fixedTotal }: {
   distanceMeters: number | null | undefined;
   durationSeconds: number | null | undefined;
   vehicleType?: VehicleType | null;
   audience: Audience;
   compact?: boolean;
+  /** Server-fixed trip price in dollars (fare_final or fare_estimate), when the trip has one. */
+  fixedTotal?: number | null;
 }) {
   const colors = useColors();
-  const { estimate, loading, error } = useFareEstimate(distanceMeters, durationSeconds, vehicleType);
+  const routeEstimate = useFareEstimate(distanceMeters, durationSeconds, vehicleType);
+  const { loading, error } = routeEstimate;
+  const estimate = routeEstimate.estimate && typeof fixedTotal === 'number' && Number.isFinite(fixedTotal)
+    ? withFixedTotal(routeEstimate.estimate, Math.round(fixedTotal * 100))
+    : routeEstimate.estimate;
   if (loading && !estimate) {
     return <Text style={[styles.note, { color: colors.mutedForeground }]}>Calculando precio…</Text>;
   }
@@ -44,36 +50,17 @@ export function FareEstimateCard({ distanceMeters, durationSeconds, vehicleType 
   return (
     <View testID="fare-estimate-card" style={[styles.card, { borderColor: colors.border, backgroundColor: colors.card }]}>
       <View style={styles.row}>
-        <Text style={[styles.title, { color: colors.foreground }]}>
-          {audience === 'driver' ? 'Cobrar en efectivo' : 'Precio estimado'}
-        </Text>
+        <Text style={[styles.title, { color: colors.foreground }]}>Tarifa del viaje</Text>
         <Text testID="fare-estimate-total" style={[styles.total, { color: colors.foreground }]}>{formatUsd(estimate.totalCents)}</Text>
       </View>
       <Text style={[styles.note, { color: colors.mutedForeground }]}>
         {estimate.miles.toFixed(1)} mi · {Math.round(estimate.minutes)} min · {estimate.name}
       </Text>
-      {audience === 'driver' ? (
-        <>
-          {row('Tú recibes (70%)', estimate.driverCents)}
-          {row('Dame Pon (30% + seguro)', estimate.platformCents)}
-        </>
-      ) : (
-        <>
-          {estimate.minimumApplied
-            ? row('Tarifa mínima', estimate.rideCents)
-            : <>
-                {row('Tarifa base', estimate.baseCents)}
-                {row(`Distancia (${estimate.miles.toFixed(1)} mi)`, estimate.distanceCents)}
-                {row(`Tiempo (${Math.round(estimate.minutes)} min)`, estimate.timeCents)}
-              </>}
-          {estimate.demandMultiplier > 1 ? <Text style={[styles.note, { color: colors.mutedForeground }]}>Incluye alta demanda ×{estimate.demandMultiplier.toFixed(2)}</Text> : null}
-          {row('Cargo de seguro', estimate.insuranceCents)}
-        </>
-      )}
+      {audience === 'driver' ? row('Tú recibes', estimate.driverCents) : null}
       <Text style={[styles.note, { color: colors.mutedForeground }]}>
         {audience === 'driver'
-          ? 'Estimado según la ruta. Se paga en efectivo al final del viaje.'
-          : 'Estimado según la ruta más corta. Puede variar por tráfico, paradas o cambios de destino. Pagas en efectivo al conductor.'}
+          ? 'Cobra en efectivo al final del viaje. El detalle llega a tu correo.'
+          : 'Pagas en efectivo al conductor. Recibirás el resumen del viaje en tu correo.'}
       </Text>
     </View>
   );
@@ -81,7 +68,7 @@ export function FareEstimateCard({ distanceMeters, durationSeconds, vehicleType 
 
 /** Estimate for an existing trip, computing its road route from the stored coordinates. */
 export function TripFareEstimate({ trip, scope, audience, compact = false }: {
-  trip: { id: string; pickup_lat: number | null; pickup_lng: number | null; dropoff_lat: number | null; dropoff_lng: number | null; requested_vehicle_type?: VehicleType | null };
+  trip: { id: string; pickup_lat: number | null; pickup_lng: number | null; dropoff_lat: number | null; dropoff_lng: number | null; requested_vehicle_type?: VehicleType | null; fare_estimate?: number | null; fare_final?: number | null };
   scope: string;
   audience: Audience;
   compact?: boolean;
@@ -96,6 +83,7 @@ export function TripFareEstimate({ trip, scope, audience, compact = false }: {
       vehicleType={trip.requested_vehicle_type ?? 'sedan'}
       audience={audience}
       compact={compact}
+      fixedTotal={trip.fare_final ?? trip.fare_estimate ?? null}
     />
   );
 }

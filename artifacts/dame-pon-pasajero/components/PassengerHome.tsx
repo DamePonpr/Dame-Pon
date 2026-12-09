@@ -75,9 +75,9 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
           <View style={[styles.activeCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[styles.activeEyebrow, { color: colors.mutedForeground }]}>PON ACTIVO</Text>
             <Text style={[styles.activeTitle, { color: colors.foreground }]}>{tripStatus(home.activeTrip.status)}</Text>
-            <TripFareSummary trip={home.activeTrip} />
             {home.activeTrip.fare_final == null && home.activeTrip.fare_estimate == null
-              ? <TripFareEstimate trip={home.activeTrip} scope={userId ?? 'passenger'} audience="passenger" /> : null}
+              ? <TripFareEstimate trip={home.activeTrip} scope={userId ?? 'passenger'} audience="passenger" />
+              : <TripFareSummary trip={home.activeTrip} />}
             <Text style={[styles.activeDestination, { color: colors.mutedForeground }]}>
               {home.activeTrip.dropoff_address}
             </Text>

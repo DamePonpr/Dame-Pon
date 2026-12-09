@@ -719,6 +719,8 @@ export interface PassengerRequestOptions {
   requestId?: string;
   vehicleType?: VehicleType;
   idempotencyKey?: string;
+  /** Road route shown to the passenger; the server checks it and fixes the fare. */
+  route?: { distanceMeters: number; durationSeconds: number } | null;
 }
 const passengerRequests = new Map<string, { fingerprint: string; pending: Promise<ServiceResult<Trip>> | null }>();
 const uncertainTrip = (): ServiceResult<Trip> => ({ data: null, errorCode: 'request_uncertain',
@@ -808,10 +810,15 @@ export async function requestTrip(
         const recovered = await recover(options.requestId);
         if (recovered) return recovered;
       }
-      const result = await supabase.from('trips').insert({
-        ...(options?.requestId ? { id: options.requestId } : {}),
-        ...expected, passenger_pin: generatePassengerPin(),
-      }).select(TRIP_COLUMNS).single();
+      const routeFields = options?.route && Number.isFinite(options.route.distanceMeters) && Number.isFinite(options.route.durationSeconds)
+        ? { route_distance_m: Math.round(options.route.distanceMeters), route_duration_s: Math.round(options.route.durationSeconds) }
+        : {};
+      const row = { ...(options?.requestId ? { id: options.requestId } : {}), ...expected, passenger_pin: generatePassengerPin() };
+      let result = await supabase.from('trips').insert({ ...row, ...routeFields }).select(TRIP_COLUMNS).single();
+      // Fixed-fare columns not deployed yet (PGRST204): nothing was written; send the classic row.
+      if (result.error?.code === 'PGRST204' && Object.keys(routeFields).length) {
+        result = await supabase.from('trips').insert(row).select(TRIP_COLUMNS).single();
+      }
       if (result.error) {
         const code = result.error.code;
         // Permission/schema/constraint errors are final. Never retry an INSERT
