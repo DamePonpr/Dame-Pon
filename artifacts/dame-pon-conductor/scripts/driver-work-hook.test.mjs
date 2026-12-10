@@ -9,7 +9,7 @@ const code=transpile(new URL('../hooks/useDriverHome.ts',import.meta.url));
 const deferred=()=>{let resolve;return{promise:new Promise(r=>resolve=r),resolve};};
 const trip=(driver='A',status='accepted')=>({id:`trip-${driver}`,driver_id:driver,passenger_id:'P',status,municipio_origen:'San Juan',municipio_destino:'Carolina'});
 const context={enabled:true,workDate:'2026-12-01',initialMunicipality:'San Juan',activeMunicipality:'San Juan',coverage:'active',neighborsReady:true,activeTripPreference:null};
-function harness({active=null,work={data:context,error:null,available:true},overrides={}}={}){
+function harness({active=null,work={data:context,error:null,available:true},overrides={},online=true}={}){
   let id='A',backend=active,index=0,dirty=false;const slots=[],effects=[],calls={legacy:0,configured:0,status:0,cancel:0,vehicle:0};
   const equal=(a,b)=>a&&b&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));
   const react={useState(initial){const i=index++;if(!slots[i])slots[i]={value:typeof initial==='function'?initial():initial};return[slots[i].value,v=>{slots[i].value=typeof v==='function'?v(slots[i].value):v;dirty=true;}];},
@@ -32,7 +32,7 @@ function harness({active=null,work={data:context,error:null,available:true},over
   const preferences={getDriverWorkContext:async()=>work,setDriverWorkCoverage:async coverage=>({data:{...context,coverage},error:null,available:true}),
     acceptTripWithPreferences:async(_,choice,driver)=>{calls.configured++;backend=trip(driver);work={data:{...context,activeTripPreference:{tripId:backend.id,afterTrip:choice}},error:null,available:true};return{data:backend,error:null};}};
   Object.assign(service,overrides.service);Object.assign(preferences,overrides.preferences);
-  const presence={online:true,snapshot:{location:null},toggle:async()=>{},setTripActive:value=>{calls.tripActive=value;}};
+  const presence={online,snapshot:{location:null},toggle:async()=>{},setTripActive:value=>{calls.tripActive=value;}};
   const exports={};vm.runInNewContext(code,{exports,console,Symbol,require:name=>{
     if(name==='react')return react;
     if(name.includes('DriverPresenceContext'))return{useDriverPresence:()=>presence};
@@ -42,7 +42,7 @@ function harness({active=null,work={data:context,error:null,available:true},over
     if(name.endsWith('/driver-work-decision'))return decision;
     throw Error('Unexpected import '+name);
   }});
-  const h={home:null,calls,service,preferences,setBackend:value=>{backend=value;},render(){index=0;dirty=false;h.home=exports.useDriverHome(id,()=>{});while(effects.length)effects.shift()();return h.home;},
+  const h={home:null,calls,service,preferences,presence,setBackend:value=>{backend=value;},render(){index=0;dirty=false;h.home=exports.useDriverHome(id,()=>{});while(effects.length)effects.shift()();return h.home;},
     async flush(){for(let n=0;n<15;n++){await Promise.resolve();if(dirty)h.render();}},async actor(value){id=value;h.render();await h.flush();}};
   h.render();return h;
 }
@@ -58,3 +58,5 @@ test('a late vehicle save cannot replace setup of another account',async()=>{con
 test('only a preference bound to this trip suppresses the legacy base prompt',async()=>{for(const matching of [true,false]){const h=harness({active:trip(),work:{data:{...context,activeTripPreference:{tripId:matching?'trip-A':'other-trip',afterTrip:'stay'}},error:null,available:true}});await h.flush();await h.home.updateStatus('completed');await h.flush();assert.equal(!!h.home.decision,!matching);assert.equal(!!h.home.completion,matching);}});
 test('a new onSessionExpired callback on every render does not reload in a loop',async()=>{let loads=0;const h=harness({overrides:{service:{getDriverSetup:async driver=>{loads++;return{data:{driver:{id:driver,municipio_base:'Ponce',municipio_activo:'San Juan'},vehicle:{id:'v'}},error:null};}}}});await h.flush();await h.flush();await h.flush();h.render();await h.flush();assert.ok(loads<=2,`getDriverSetup se llamó ${loads} veces`);});
 test('GPS keeps flowing (trip service on) only while a trip is underway',async()=>{const h=harness({active:trip('A','accepted')});await h.flush();assert.equal(h.calls.tripActive,true);h.setBackend(trip('A','in_progress'));await h.home.retry();await h.flush();assert.equal(h.calls.tripActive,true);h.setBackend(null);await h.home.retry();await h.flush();assert.equal(h.calls.tripActive,false);});
+test('going online while a load is in flight still shows the open requests',async()=>{const d=deferred();let first=true;const h=harness({online:false,overrides:{service:{getDriverSetup:async driver=>{if(first){first=false;await d.promise;}return{data:{driver:{id:driver,municipio_base:'Ponce',municipio_activo:'San Juan'},vehicle:{id:'v'}},error:null};}}}});await h.flush();h.presence.online=true;h.render();await h.flush();d.resolve();await h.flush();await h.flush();assert.equal(h.home.trips.length,1,'la solicitud abierta no apareció');});
+test('turning Disponible on loads the open requests right away',async()=>{const h=harness({online:false});await h.flush();assert.equal(h.home.trips.length,0);h.home.toggleOnline?.(true);h.presence.toggle=async()=>{};const p=h.home.toggleOnline(true);h.presence.online=true;h.render();await p;await h.flush();await h.flush();assert.equal(h.home.trips.length,1);});

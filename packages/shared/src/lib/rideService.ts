@@ -1008,18 +1008,24 @@ async function getUnratedCompletedTrip(
   };
 }
 
+// Remember a server without trips.requested_vehicle_type so every poll does not 400 first.
+let openTripCategoryMissing = false;
+
 export async function getOpenTrips(): Promise<ServiceResult<Trip[]>> {
-  const result = await supabase
-    .from('trips')
-    .select(OPEN_TRIP_COLUMNS)
-    .in('status', ['requested', 'offered'] satisfies TripStatus[])
-    .order('requested_at', { ascending: false });
+  const result = openTripCategoryMissing
+    ? { data: null, error: { code: '42703', message: 'requested_vehicle_type' } }
+    : await supabase
+      .from('trips')
+      .select(OPEN_TRIP_COLUMNS)
+      .in('status', ['requested', 'offered'] satisfies TripStatus[])
+      .order('requested_at', { ascending: false });
 
   if (result.error && (
     result.error.code === '42703'
     || result.error.code === 'PGRST204'
     || result.error.message?.toLowerCase().includes('requested_vehicle_type')
   )) {
+    openTripCategoryMissing = true;
     const legacyResult = await supabase
       .from('trips')
       .select(TRIP_COLUMNS)

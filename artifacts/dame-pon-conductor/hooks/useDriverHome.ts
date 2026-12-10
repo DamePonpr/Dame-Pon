@@ -93,8 +93,13 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
     else setError(message);
   }, []);
 
+  // A refresh asked for while another is running (e.g. the driver just went
+  // online) must not be dropped: it runs again, with fresh state, afterwards.
+  const refreshQueued = useRef(false);
+  const latestRefresh = useRef<() => Promise<void>>(async () => {});
   const refresh = useCallback(async () => {
-    if (!userId || actor.current.id !== userId || refreshInFlight.current || mutation.current) return;
+    if (!userId || actor.current.id !== userId) return;
+    if (refreshInFlight.current || mutation.current) { refreshQueued.current = true; return; }
     const token = actor.current, version = dataVersion.current, flight = Symbol('refresh');
     const current = () => actor.current === token && dataVersion.current === version;
     refreshInFlight.current = flight;
@@ -135,8 +140,13 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
     } finally {
       if (refreshInFlight.current === flight) refreshInFlight.current = null;
       if (current()) setLoading(false);
+      if (refreshQueued.current && !refreshInFlight.current && !mutation.current) {
+        refreshQueued.current = false;
+        void latestRefresh.current();
+      }
     }
   }, [applyActiveTrip, handleError, userId, isOnline]);
+  latestRefresh.current = refresh;
 
   // Every mutation shares a synchronous lock and invalidates reads at both ends.
   const mutate = useCallback(async <T,>(operation: (current: () => boolean) => Promise<T>): Promise<T | undefined> => {
@@ -156,7 +166,8 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
         // A read started before/during this write cannot block reconciliation.
         refreshInFlight.current = null;
         setActionLoading(false);
-        void refresh();
+        // Latest refresh: after "Disponible" the old closure still thinks we are offline.
+        void latestRefresh.current();
       }
     }
   }, [handleError, refresh, userId]);
