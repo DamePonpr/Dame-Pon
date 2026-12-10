@@ -13,7 +13,7 @@ import { useColors } from '@workspace/dame-pon-shared/hooks/useColors';
 import { useFareQuote } from '@workspace/dame-pon-shared/hooks/useFareQuote';
 import { useRoadRoute } from '@workspace/dame-pon-shared/hooks/useRoadRoute';
 import { isPuertoRicoPoint } from '@workspace/dame-pon-shared/lib/roadRouting';
-import { SUPPORTED_PASSENGER_CATEGORIES, SUPPORTED_PASSENGER_PAYMENT_METHODS, UPCOMING_PASSENGER_PAYMENT_METHODS, validatePassengerTripPlan } from '@workspace/dame-pon-shared/lib/passengerTripPlan';
+import { SUPPORTED_PASSENGER_CATEGORIES, CREDIT_PAYMENT_ENABLED, OFFERED_PASSENGER_PAYMENT_METHODS, UPCOMING_PASSENGER_PAYMENT_METHODS, validatePassengerTripPlan } from '@workspace/dame-pon-shared/lib/passengerTripPlan';
 import { getAvailableRideCategories, getMyCredit, type PassengerCredit } from '@workspace/dame-pon-shared/lib/rideService';
 import type { Profile } from '@workspace/dame-pon-shared/context/AuthContext';
 import type { LocationValue } from '@workspace/dame-pon-shared/types/type';
@@ -95,7 +95,7 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
   useEffect(() => { activate(userId); }, [activate, userId]);
   // "Fiar el viaje" is offered only with an admin-approved limit; the server re-checks it.
   useEffect(() => {
-    if (stage !== 'review') return;
+    if (stage !== 'review' || !CREDIT_PAYMENT_ENABLED) return;
     let current = true;
     void getMyCredit().then(result => { if (current) setCredit(result.data); }).catch(() => undefined);
     return () => { current = false; };
@@ -103,7 +103,7 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
   const money = (cents: number) => new Intl.NumberFormat('es-PR', { style: 'currency', currency: 'USD' }).format(cents / 100);
   const creditUsable = !!credit?.active && credit.availableCents > 0;
   useEffect(() => {
-    if (scoped && draft.paymentMethod === 'credit' && credit && !creditUsable && !locked) dispatch(userId, { type: 'payment', id: 'cash' });
+    if (scoped && draft.paymentMethod === 'credit' && (!CREDIT_PAYMENT_ENABLED || (credit && !creditUsable)) && !locked) dispatch(userId, { type: 'payment', id: 'cash' });
   }, [credit, creditUsable, dispatch, draft.paymentMethod, locked, scoped, userId]);
   useEffect(() => {
     if (!home.pickup || !isPuertoRicoPoint(home.pickup)) return;
@@ -275,7 +275,7 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
           durationSeconds={road.route.durationSeconds} vehicleType={SUPPORTED_PASSENGER_CATEGORIES.find(c => c.id === draft.categoryId)?.vehicleType ?? 'sedan'} /> : null}
         {fare.required && !fare.loading && !draft.uncertain ? <AppButton label="Actualizar cotización" variant="secondary" onPress={fare.retry} /> : null}
         <Text style={[styles.label, { color: colors.foreground }]}>Método de pago</Text>
-        {SUPPORTED_PASSENGER_PAYMENT_METHODS.map(method => {
+        {OFFERED_PASSENGER_PAYMENT_METHODS.map(method => {
           const unavailable = method.id === 'credit' && !creditUsable;
           const detail = method.id !== 'credit' ? method.detail
             : !credit?.active ? 'Pídele a Pa’Hora que te apruebe crédito para usar esta opción.'

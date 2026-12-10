@@ -18,7 +18,6 @@ import { POLL_MS, SECTIONS, adminSessionMatches, errorMessage, errorStatus, isAu
 import LoginPage from '@/pages/login';
 import OverviewPage from '@/pages/overview';
 import SectionPage from '@/pages/section';
-import CreditPage from '@/pages/credit';
 
 setBaseUrl('');
 
@@ -67,7 +66,6 @@ function Protected({ actorId }: { actorId: string }) {
       <ErrorBoundary resetKey={loc}>
         <Switch>
           <Route path="/" component={OverviewPage} />
-          <Route path="/credit" component={CreditPage} />
           {SECTIONS.flatMap((m) => [
             <Route key={m.path} path={m.path}>{() => <SectionPage meta={m} />}</Route>,
             <Route key={`${m.path}/:id`} path={`${m.path}/:id`}>{() => <SectionPage meta={m} />}</Route>,

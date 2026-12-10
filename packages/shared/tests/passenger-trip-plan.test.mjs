@@ -28,10 +28,12 @@ function quote(patch = {}) {
     breakdown: {}, serverTime: new Date(now).toISOString(), expiresAt: new Date(now + 120_000).toISOString(), ...patch };
 }
 const code = (input, expected, time = now) => assert.equal(policy.validatePassengerTripPlan(input, time).errorCode, expected);
-test('solo sedan; efectivo o fiado: sin inventar categoría, asientos, recogida ni precio', () => {
+test('solo sedan y efectivo (fiado apagado): sin inventar categoría, asientos, recogida ni precio', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(policy.SUPPORTED_PASSENGER_CATEGORIES)), [{ id: 'sedan', name: 'Pa’Hora', vehicleType: 'sedan' }]);
   assert.deepEqual(JSON.parse(JSON.stringify(policy.SUPPORTED_PASSENGER_PAYMENT_METHODS.map(m => m.id))), ['cash', 'credit']);
-  assert.equal(policy.validatePassengerTripPlan(plan({ paymentMethod: 'credit' }), now).ready, true);
+  assert.equal(policy.CREDIT_PAYMENT_ENABLED, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(policy.OFFERED_PASSENGER_PAYMENT_METHODS.map(m => m.id))), ['cash']);
+  code(plan({ paymentMethod: 'credit' }), 'payment_unavailable');
   assert.ok(policy.UPCOMING_PASSENGER_PAYMENT_METHODS.includes('ATH Móvil'));
   assert.equal(policy.validatePassengerTripPlan(plan(), now).ready, true);
   code(plan({ categoryId: 'luxury' }), 'category_unavailable');

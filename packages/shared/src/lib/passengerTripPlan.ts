@@ -7,6 +7,9 @@ export const SUPPORTED_PASSENGER_PAYMENT_METHODS = [
   { id: 'cash', name: 'Efectivo', detail: 'Le pagas al conductor al llegar.' },
   { id: 'credit', name: 'Fiar el viaje', detail: 'Pa’Hora te fía el viaje y le paga al conductor. Lo saldas después.' },
 ] as const;
+/** Fiar el viaje: apagado por decisión del dueño. Cambiar a true para volver a ofrecerlo. */
+export const CREDIT_PAYMENT_ENABLED = false as boolean;
+export const OFFERED_PASSENGER_PAYMENT_METHODS = SUPPORTED_PASSENGER_PAYMENT_METHODS.filter(m => m.id !== 'credit' || CREDIT_PAYMENT_ENABLED);
 export type PassengerPaymentMethod = typeof SUPPORTED_PASSENGER_PAYMENT_METHODS[number]['id'];
 /** Shown as "Próximamente" until each account is open and connected. */
 export const UPCOMING_PASSENGER_PAYMENT_METHODS = [
@@ -47,7 +50,7 @@ export function validatePassengerTripPlan(plan: PassengerTripPlan, now = Date.no
   if (now - route.calculatedAt >= 5 * 60_000) return fail('route_expired', 'La ruta venció. Recalcula antes de confirmar.');
   const category = SUPPORTED_PASSENGER_CATEGORIES.find(value => value.id === plan.categoryId);
   if (!category) return fail('category_unavailable', 'Selecciona una categoría admitida.');
-  if (!SUPPORTED_PASSENGER_PAYMENT_METHODS.some(value => value.id === plan.paymentMethod)) return fail('payment_unavailable', 'Escoge Efectivo o Fiar el viaje.');
+  if (!OFFERED_PASSENGER_PAYMENT_METHODS.some(value => value.id === plan.paymentMethod)) return fail('payment_unavailable', 'Escoge una forma de pago disponible.');
   if (plan.quotesRequired) {
     const quote = plan.quote;
     if (!quote) return fail('quote_required', 'Necesitas una cotización vigente del servidor para confirmar.');
