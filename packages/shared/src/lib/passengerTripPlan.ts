@@ -3,7 +3,16 @@ import { isPuertoRicoPoint, routeMatches, type RoadRoute } from './roadRouting';
 import { quoteMatches, type FareQuote, type QuotePoint } from './quotePolicy';
 
 export const SUPPORTED_PASSENGER_CATEGORIES = [{ id: 'sedan', name: 'Pa’Hora', vehicleType: 'sedan' }] as const;
-export const SUPPORTED_PASSENGER_PAYMENT_METHODS = [{ id: 'cash', name: 'Efectivo' }] as const;
+export const SUPPORTED_PASSENGER_PAYMENT_METHODS = [
+  { id: 'cash', name: 'Efectivo', detail: 'Le pagas al conductor al llegar.' },
+  { id: 'credit', name: 'Fiar el viaje', detail: 'Pa’Hora te fía el viaje y le paga al conductor. Lo saldas después.' },
+] as const;
+export type PassengerPaymentMethod = typeof SUPPORTED_PASSENGER_PAYMENT_METHODS[number]['id'];
+/** Shown as "Próximamente" until each account is open and connected. */
+export const UPCOMING_PASSENGER_PAYMENT_METHODS = [
+  'Tarjeta (Visa / Mastercard)', 'Apple Pay', 'Google Pay', 'ATH Móvil', 'PayPal', 'Cash App', 'Zelle',
+  'Tarjeta del plan médico', 'Cuenta de banco (EE. UU. y PR)', 'Tarjeta Pa’Hora',
+] as const;
 export interface PassengerTripPlan {
   userId: string | undefined;
   origin: QuotePoint | null;
@@ -38,7 +47,7 @@ export function validatePassengerTripPlan(plan: PassengerTripPlan, now = Date.no
   if (now - route.calculatedAt >= 5 * 60_000) return fail('route_expired', 'La ruta venció. Recalcula antes de confirmar.');
   const category = SUPPORTED_PASSENGER_CATEGORIES.find(value => value.id === plan.categoryId);
   if (!category) return fail('category_unavailable', 'Selecciona una categoría admitida.');
-  if (!SUPPORTED_PASSENGER_PAYMENT_METHODS.some(value => value.id === plan.paymentMethod)) return fail('payment_unavailable', 'Este viaje solo admite efectivo.');
+  if (!SUPPORTED_PASSENGER_PAYMENT_METHODS.some(value => value.id === plan.paymentMethod)) return fail('payment_unavailable', 'Escoge Efectivo o Fiar el viaje.');
   if (plan.quotesRequired) {
     const quote = plan.quote;
     if (!quote) return fail('quote_required', 'Necesitas una cotización vigente del servidor para confirmar.');

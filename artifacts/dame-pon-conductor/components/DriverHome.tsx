@@ -18,7 +18,7 @@ import { useDriverDocuments } from '../hooks/useDriverDocuments';
 import { useRoadRoute } from '@workspace/dame-pon-shared/hooks/useRoadRoute';
 import { tripRoutePoints } from '@workspace/dame-pon-shared/lib/roadRouting';
 import { RoadRouteCard } from '@workspace/dame-pon-shared/components/RoadRouteCard';
-import { TripFareSummary } from '@workspace/dame-pon-shared/components/TripFareSummary';
+import { TripFareSummary, paymentLine } from '@workspace/dame-pon-shared/components/TripFareSummary';
 import { FareEstimateCard, TripFareEstimate } from '@workspace/dame-pon-shared/components/FareEstimateCard';
 import { WaitTimer } from '@workspace/dame-pon-shared/components/WaitTimer';
 import { NavigationButtons } from './NavigationButtons';
@@ -212,11 +212,14 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
               {home.activeTrip.pickup_address || home.activeTrip.municipio_origen || 'Origen'} → {home.activeTrip.dropoff_address || home.activeTrip.municipio_destino || 'Destino'}
             </Text>
             <RoadRouteCard state={road} retry={road.retry}/>
+            <Text testID="driver-trip-payment" style={[styles.routeText, { color: home.activeTrip.payment_method === 'credit' ? colors.primary : colors.foreground, fontFamily: 'Jakarta-Bold' }]}>
+              {paymentLine(home.activeTrip.payment_method, 'driver')}
+            </Text>
             {road.route ? <FareEstimateCard audience="driver" distanceMeters={road.route.distanceMeters}
               durationSeconds={road.route.durationSeconds} vehicleType={home.activeTrip.requested_vehicle_type ?? 'sedan'}
               fixedTotal={home.activeTrip.fare_final ?? (typeof home.activeTrip.fare_estimate === 'number'
                 ? home.activeTrip.fare_estimate + (home.activeTrip.wait_fee_cents ?? 0) / 100 : null)} />
-              : <TripFareSummary trip={home.activeTrip}/>}
+              : <TripFareSummary trip={home.activeTrip} audience="driver"/>}
             {home.activeTrip.status === 'arrived' ? <WaitTimer arrivedAt={home.activeTrip.arrived_at} audience="driver" /> : null}
             {home.activeTrip.status === 'in_progress'
               ? <NavigationButtons label="Navegar al destino" target={{ latitude: home.activeTrip.dropoff_lat, longitude: home.activeTrip.dropoff_lng }} />
@@ -259,6 +262,9 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
                   <Text style={[styles.cardTitle, { color: colors.foreground }]}>{trip.municipio_origen ?? 'Puerto Rico'}</Text>
                   <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>{trip.pickup_address} → {trip.dropoff_address}</Text>
                   <TripFareEstimate trip={trip} scope={userId} audience="driver" compact />
+                  <Text style={[styles.cardCaption, { color: trip.payment_method === 'credit' ? colors.primary : colors.mutedForeground, fontFamily: 'Jakarta-SemiBold' }]}>
+                    {trip.payment_method === 'credit' ? 'Pago: Fiado (Pa’Hora te paga)' : 'Pago: Efectivo'}
+                  </Text>
                   {trip.requested_vehicle_type ? (
                     <Text style={[styles.cardCaption, { color: colors.primary }]}>
                       Categoría solicitada: {vehicleLabel(trip.requested_vehicle_type)}

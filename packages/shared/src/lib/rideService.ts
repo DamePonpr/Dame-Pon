@@ -105,6 +105,8 @@ export interface Trip {
   cancellation_fee_reason?: 'late_cancel' | 'no_show' | null;
   /** Earlier cancellation fees added to this trip's fixed price. */
   pending_fees_cents?: number | null;
+  /** How the passenger pays: cash to the driver, or "fiado" (Pa'Hora credit). */
+  payment_method?: 'cash' | 'credit' | null;
   cancelled_at?: string | null;
   cancelled_by?: string | null;
   cancel_reason?: string | null;
@@ -176,7 +178,8 @@ export interface TripParticipantDetails {
 interface ServiceResult<T> {
   data: T | null;
   error: string | null;
-  errorCode?: 'quote_expired' | 'request_committed_read_failed' | 'request_uncertain' | 'request_conflict';
+  errorCode?: 'quote_expired' | 'request_committed_read_failed' | 'request_uncertain' | 'request_conflict'
+    | 'credit_not_approved' | 'credit_limit_exceeded' | 'credit_requires_fixed_fare' | (string & {});
 }
 
 interface SupabaseErrorLike {
@@ -222,7 +225,7 @@ type RideAction =
 
 const DRIVER_COLUMNS = 'id,status,is_online,current_lat,current_lng,updated_at,municipio_base,municipio_activo,municipios_activos';
 const VEHICLE_COLUMNS = 'id,driver_id,make,model,year,color,plate';
-const TRIP_COLUMNS = 'id,status,passenger_id,driver_id,pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,fare_estimate,fare_final,distance_km,requested_at,accepted_at,started_at,completed_at,municipio,allow_cross_municipio,municipio_origen,municipio_destino,arrived_at,wait_seconds,wait_fee_cents,cancellation_fee_cents,cancellation_fee_reason,pending_fees_cents,cancelled_at,cancelled_by,cancel_reason,payment_status';
+const TRIP_COLUMNS = 'id,status,passenger_id,driver_id,pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,fare_estimate,fare_final,distance_km,requested_at,accepted_at,started_at,completed_at,municipio,allow_cross_municipio,municipio_origen,municipio_destino,arrived_at,wait_seconds,wait_fee_cents,cancellation_fee_cents,cancellation_fee_reason,pending_fees_cents,payment_method,cancelled_at,cancelled_by,cancel_reason,payment_status';
 const PASSENGER_TRIP_COLUMNS = `${TRIP_COLUMNS},passenger_pin`;
 const OPEN_TRIP_COLUMNS = `${TRIP_COLUMNS},requested_vehicle_type`;
 
@@ -743,6 +746,37 @@ export interface PassengerRequestOptions {
   idempotencyKey?: string;
   /** Road route shown to the passenger; the server checks it and fixes the fare. */
   route?: { distanceMeters: number; durationSeconds: number } | null;
+  /** 'credit' = fiar el viaje; the server checks the passenger's approved limit. */
+  paymentMethod?: 'cash' | 'credit';
+}
+const CREDIT_ERRORS: Record<string, string> = {
+  credit_not_approved: 'Tu cuenta no tiene crédito aprobado para fiar viajes. Escoge Efectivo.',
+  credit_limit_exceeded: 'Este viaje pasa de tu crédito disponible. Escoge Efectivo o abona a tu cuenta.',
+  credit_requires_fixed_fare: 'Para fiar el viaje hace falta el precio fijo. Vuelve a calcular la ruta o escoge Efectivo.',
+};
+const creditError = (error: { message?: string | null } | null | undefined): ServiceResult<Trip> | null => {
+  const code = Object.keys(CREDIT_ERRORS).find(key => (error?.message ?? '').includes(key));
+  return code ? { data: null, errorCode: code, error: CREDIT_ERRORS[code] } : null;
+};
+
+export interface PassengerCredit {
+  active: boolean;
+  limitCents: number;
+  owedCents: number;
+  reservedCents: number;
+  availableCents: number;
+}
+/** The signed-in passenger's "Fiar el viaje" position. Null data = not set up. */
+export async function getMyCredit(): Promise<ServiceResult<PassengerCredit>> {
+  const result = await supabase.rpc('get_my_credit');
+  if (result.error) {
+    if (isMissingRpcError(result.error)) return { data: null, error: null };
+    return { data: null, error: 'No pudimos cargar tu crédito.' };
+  }
+  const raw = (result.data ?? {}) as Record<string, unknown>;
+  const n = (value: unknown) => Number.isFinite(Number(value)) ? Number(value) : 0;
+  return { data: { active: raw.active === true, limitCents: n(raw.limit_cents), owedCents: n(raw.owed_cents),
+    reservedCents: n(raw.reserved_cents), availableCents: n(raw.available_cents) }, error: null };
 }
 const passengerRequests = new Map<string, { fingerprint: string; pending: Promise<ServiceResult<Trip>> | null }>();
 const uncertainTrip = (): ServiceResult<Trip> => ({ data: null, errorCode: 'request_uncertain',
@@ -803,7 +837,7 @@ export async function requestTrip(
         if (typeof confirmation?.tripId !== 'string') return uncertainTrip();
         return await recover(confirmation.tripId) ?? uncertainTrip();
       }
-      if (options?.vehicleType) {
+      if (options?.vehicleType && options.paymentMethod !== 'credit') {
         const dispatchResult = await supabase.rpc('request_trip_with_availability', {
           p_request_key: options.idempotencyKey,
           p_pickup_address: pickup.address.trim(),
@@ -835,13 +869,16 @@ export async function requestTrip(
       const routeFields = options?.route && Number.isFinite(options.route.distanceMeters) && Number.isFinite(options.route.durationSeconds)
         ? { route_distance_m: Math.round(options.route.distanceMeters), route_duration_s: Math.round(options.route.durationSeconds) }
         : {};
-      const row = { ...(options?.requestId ? { id: options.requestId } : {}), ...expected, passenger_pin: generatePassengerPin() };
+      const row = { ...(options?.requestId ? { id: options.requestId } : {}), ...expected, passenger_pin: generatePassengerPin(),
+        ...(options?.paymentMethod === 'credit' ? { payment_method: 'credit' } : {}) };
       let result = await supabase.from('trips').insert({ ...row, ...routeFields }).select(TRIP_COLUMNS).single();
       // Fixed-fare columns not deployed yet (PGRST204): nothing was written; send the classic row.
-      if (result.error?.code === 'PGRST204' && Object.keys(routeFields).length) {
+      if (result.error?.code === 'PGRST204' && Object.keys(routeFields).length && options?.paymentMethod !== 'credit') {
         result = await supabase.from('trips').insert(row).select(TRIP_COLUMNS).single();
       }
       if (result.error) {
+        const credit = creditError(result.error);
+        if (credit) return credit;
         const code = result.error.code;
         // Permission/schema/constraint errors are final. Never retry an INSERT
         // without its id to work around an ACL or RLS refusal.

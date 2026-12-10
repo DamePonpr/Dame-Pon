@@ -13,8 +13,8 @@ import { useColors } from '@workspace/dame-pon-shared/hooks/useColors';
 import { useFareQuote } from '@workspace/dame-pon-shared/hooks/useFareQuote';
 import { useRoadRoute } from '@workspace/dame-pon-shared/hooks/useRoadRoute';
 import { isPuertoRicoPoint } from '@workspace/dame-pon-shared/lib/roadRouting';
-import { SUPPORTED_PASSENGER_CATEGORIES, SUPPORTED_PASSENGER_PAYMENT_METHODS, validatePassengerTripPlan } from '@workspace/dame-pon-shared/lib/passengerTripPlan';
-import { getAvailableRideCategories } from '@workspace/dame-pon-shared/lib/rideService';
+import { SUPPORTED_PASSENGER_CATEGORIES, SUPPORTED_PASSENGER_PAYMENT_METHODS, UPCOMING_PASSENGER_PAYMENT_METHODS, validatePassengerTripPlan } from '@workspace/dame-pon-shared/lib/passengerTripPlan';
+import { getAvailableRideCategories, getMyCredit, type PassengerCredit } from '@workspace/dame-pon-shared/lib/rideService';
 import type { Profile } from '@workspace/dame-pon-shared/context/AuthContext';
 import type { LocationValue } from '@workspace/dame-pon-shared/types/type';
 import type { usePassengerHome } from '@/hooks/usePassengerHome';
@@ -34,6 +34,8 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
     checkedAt: string | null; error: string;
   }>({ loading: false, status: 'unavailable', categories: [], checkedAt: null, error: '' });
   const [availabilityClock, setAvailabilityClock] = useState(Date.now());
+  const [credit, setCredit] = useState<PassengerCredit | null>(null);
+  const [showUpcoming, setShowUpcoming] = useState(false);
   const explicitlyRequestedGps = useRef(false), submitting = useRef(false);
   const availabilityGeneration = useRef(0);
   const scoped = draft.actorId === userId;
@@ -91,6 +93,18 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
     quote: fare.quote, quoteValidUntil: fare.quoteValidUntil });
 
   useEffect(() => { activate(userId); }, [activate, userId]);
+  // "Fiar el viaje" is offered only with an admin-approved limit; the server re-checks it.
+  useEffect(() => {
+    if (stage !== 'review') return;
+    let current = true;
+    void getMyCredit().then(result => { if (current) setCredit(result.data); }).catch(() => undefined);
+    return () => { current = false; };
+  }, [stage, userId]);
+  const money = (cents: number) => new Intl.NumberFormat('es-PR', { style: 'currency', currency: 'USD' }).format(cents / 100);
+  const creditUsable = !!credit?.active && credit.availableCents > 0;
+  useEffect(() => {
+    if (scoped && draft.paymentMethod === 'credit' && credit && !creditUsable && !locked) dispatch(userId, { type: 'payment', id: 'cash' });
+  }, [credit, creditUsable, dispatch, draft.paymentMethod, locked, scoped, userId]);
   useEffect(() => {
     if (!home.pickup || !isPuertoRicoPoint(home.pickup)) return;
     if (explicitlyRequestedGps.current) {
@@ -261,13 +275,31 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
           durationSeconds={road.route.durationSeconds} vehicleType={SUPPORTED_PASSENGER_CATEGORIES.find(c => c.id === draft.categoryId)?.vehicleType ?? 'sedan'} /> : null}
         {fare.required && !fare.loading && !draft.uncertain ? <AppButton label="Actualizar cotización" variant="secondary" onPress={fare.retry} /> : null}
         <Text style={[styles.label, { color: colors.foreground }]}>Método de pago</Text>
-        {SUPPORTED_PASSENGER_PAYMENT_METHODS.map(method => <Pressable key={method.id} testID={`passenger-payment-${method.id}`}
-          accessibilityRole="radio" aria-checked={draft.paymentMethod === method.id} accessibilityState={{ checked: draft.paymentMethod === method.id, disabled: locked }} disabled={locked}
-          onPress={() => dispatch(userId, { type: 'payment', id: method.id })} style={[styles.payment, { borderColor: colors.border }]}>
-          <Feather name="dollar-sign" size={22} color={colors.primary} /><View style={{ flex: 1 }}>
-            <Text style={{ color: colors.foreground, fontFamily: 'Jakarta-SemiBold' }}>{method.name}</Text>
-            <Text style={[styles.copy, { color: colors.mutedForeground }]}>Se coordina directamente con el conductor.</Text></View>
-          <Feather name={draft.paymentMethod === method.id ? 'check-circle' : 'circle'} size={19} color={colors.primary} /></Pressable>)}
+        {SUPPORTED_PASSENGER_PAYMENT_METHODS.map(method => {
+          const unavailable = method.id === 'credit' && !creditUsable;
+          const detail = method.id !== 'credit' ? method.detail
+            : !credit?.active ? 'Pídele a Pa’Hora que te apruebe crédito para usar esta opción.'
+            : `${method.detail} Disponible: ${money(credit.availableCents)}${credit.owedCents > 0 ? ` · Debes: ${money(credit.owedCents)}` : ''}`;
+          return <Pressable key={method.id} testID={`passenger-payment-${method.id}`}
+            accessibilityRole="radio" aria-checked={draft.paymentMethod === method.id}
+            accessibilityState={{ checked: draft.paymentMethod === method.id, disabled: locked || unavailable }} disabled={locked || unavailable}
+            onPress={() => dispatch(userId, { type: 'payment', id: method.id })}
+            style={[styles.payment, { borderColor: draft.paymentMethod === method.id ? colors.primary : colors.border, opacity: unavailable ? .55 : 1 }]}>
+            <Feather name={method.id === 'credit' ? 'book-open' : 'dollar-sign'} size={22} color={colors.primary} /><View style={{ flex: 1 }}>
+              <Text style={{ color: colors.foreground, fontFamily: 'Jakarta-SemiBold' }}>{method.name}</Text>
+              <Text style={[styles.copy, { color: colors.mutedForeground }]}>{detail}</Text></View>
+            <Feather name={draft.paymentMethod === method.id ? 'check-circle' : 'circle'} size={19} color={colors.primary} /></Pressable>;
+        })}
+        <Pressable testID="passenger-payment-upcoming" accessibilityRole="button" onPress={() => setShowUpcoming(value => !value)}
+          style={[styles.payment, { borderColor: colors.border, borderStyle: 'dashed' }]}>
+          <Feather name="credit-card" size={22} color={colors.mutedForeground} /><View style={{ flex: 1 }}>
+            <Text style={{ color: colors.foreground, fontFamily: 'Jakarta-SemiBold' }}>Más formas de pago</Text>
+            <Text style={[styles.copy, { color: colors.mutedForeground }]}>Tarjeta, Apple Pay, Google Pay, ATH Móvil y más · Próximamente</Text></View>
+          <Feather name={showUpcoming ? 'chevron-up' : 'chevron-down'} size={19} color={colors.mutedForeground} /></Pressable>
+        {showUpcoming ? <View style={{ gap: 6, paddingHorizontal: 6 }}>{UPCOMING_PASSENGER_PAYMENT_METHODS.map(name =>
+          <View key={name} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+            <Text style={{ color: colors.foreground, fontFamily: 'Jakarta', fontSize: 13, flexShrink: 1 }}>{name}</Text>
+            <Text style={{ color: colors.mutedForeground, fontFamily: 'Jakarta-Medium', fontSize: 12 }}>Próximamente</Text></View>)}</View> : null}
         {draft.uncertain ? <Text accessibilityLiveRegion="polite" style={[styles.copy, { color: colors.foreground }]}>La respuesta quedó pendiente. Conservamos los mismos datos: reintenta para comprobar esta solicitud sin duplicarla.</Text> : null}
         {errorNotice}
         {!home.tripLoadReady && !home.loading ? <AppButton label="Reintentar conexión" variant="secondary" onPress={home.retry} /> : null}

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { Car, CircleHelp, Gauge, LogOut, Route as RouteIcon, ShieldAlert, Tags, UserCheck } from 'lucide-react';
+import { Car, CircleHelp, Gauge, LogOut, Route as RouteIcon, ShieldAlert, Tags, UserCheck, BookOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { shortId } from '@/lib/admin';
 import { MARK_WHITE } from '@/components/admin-ui';
@@ -13,6 +13,7 @@ const NAV = [
   { href: '/support', label: 'Soporte', icon: CircleHelp },
   { href: '/trips', label: 'Viajes', icon: RouteIcon },
   { href: '/pricing', label: 'Tarifas', icon: Tags },
+  { href: '/credit', label: 'Fiao', icon: BookOpen },
 ];
 
 export function Shell({ actorId, onSignOut, signingOut, children }: { actorId: string; onSignOut: () => void; signingOut: boolean; children: ReactNode }) {

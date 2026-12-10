@@ -347,6 +347,7 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
           vehicleType: snapshot.categoryId === 'sedan' && !legacyDispatch ? 'sedan' : undefined,
           idempotencyKey: snapshot.requestId,
           route: snapshot.route ? { distanceMeters: snapshot.route.distanceMeters, durationSeconds: snapshot.route.durationSeconds } : null,
+          paymentMethod: snapshot.paymentMethod === 'credit' ? 'credit' : 'cash',
         });
       if (!currentActor(token)) return;
       ++dataVersion.current;
