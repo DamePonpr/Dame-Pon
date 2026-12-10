@@ -19,3 +19,28 @@ export function formatClock(seconds: number) {
   const s = Math.max(0, Math.floor(seconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
+
+// Cancellation / no-show fee (server: cancel_trip). Display only.
+export const CANCEL_FEE_CENTS = 500;
+export const CANCEL_GRACE_SECONDS = 120;
+export const NO_SHOW_WAIT_SECONDS = 300;
+
+/** Fee the passenger would pay if they cancelled now (0 when free). */
+export function passengerCancelFeeCents(
+  trip: { status: string; accepted_at?: string | null } | null | undefined,
+  now = Date.now(),
+) {
+  if (!trip) return 0;
+  if (trip.status === 'arrived') return CANCEL_FEE_CENTS;
+  if (trip.status === 'accepted' && trip.accepted_at) {
+    const accepted = Date.parse(trip.accepted_at);
+    if (Number.isFinite(accepted) && now - accepted > CANCEL_GRACE_SECONDS * 1000) return CANCEL_FEE_CENTS;
+  }
+  return 0;
+}
+
+/** Seconds the driver still has to wait before reporting a no-show (0 = can report). */
+export function noShowSecondsLeft(arrivedAt: string | null | undefined, now = Date.now()) {
+  if (!arrivedAt) return NO_SHOW_WAIT_SECONDS;
+  return Math.max(0, NO_SHOW_WAIT_SECONDS - waitElapsedSeconds(arrivedAt, now));
+}

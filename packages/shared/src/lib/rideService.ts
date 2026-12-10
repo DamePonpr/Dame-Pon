@@ -100,6 +100,11 @@ export interface Trip {
   /** Waiting at pickup, fixed by the server when the trip starts. */
   wait_seconds?: number | null;
   wait_fee_cents?: number | null;
+  /** $ charged for a late cancellation or no-show (collected on the next trip). */
+  cancellation_fee_cents?: number | null;
+  cancellation_fee_reason?: 'late_cancel' | 'no_show' | null;
+  /** Earlier cancellation fees added to this trip's fixed price. */
+  pending_fees_cents?: number | null;
   cancelled_at?: string | null;
   cancelled_by?: string | null;
   cancel_reason?: string | null;
@@ -217,7 +222,7 @@ type RideAction =
 
 const DRIVER_COLUMNS = 'id,status,is_online,current_lat,current_lng,updated_at,municipio_base,municipio_activo,municipios_activos';
 const VEHICLE_COLUMNS = 'id,driver_id,make,model,year,color,plate';
-const TRIP_COLUMNS = 'id,status,passenger_id,driver_id,pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,fare_estimate,fare_final,distance_km,requested_at,accepted_at,started_at,completed_at,municipio,allow_cross_municipio,municipio_origen,municipio_destino,arrived_at,wait_seconds,wait_fee_cents,cancelled_at,cancelled_by,cancel_reason,payment_status';
+const TRIP_COLUMNS = 'id,status,passenger_id,driver_id,pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,fare_estimate,fare_final,distance_km,requested_at,accepted_at,started_at,completed_at,municipio,allow_cross_municipio,municipio_origen,municipio_destino,arrived_at,wait_seconds,wait_fee_cents,cancellation_fee_cents,cancellation_fee_reason,pending_fees_cents,cancelled_at,cancelled_by,cancel_reason,payment_status';
 const PASSENGER_TRIP_COLUMNS = `${TRIP_COLUMNS},passenger_pin`;
 const OPEN_TRIP_COLUMNS = `${TRIP_COLUMNS},requested_vehicle_type`;
 
@@ -1114,6 +1119,9 @@ export async function cancelTrip(
     .maybeSingle();
 
   if (result.error) {
+    if ((result.error.message ?? '').includes('no_show_too_early')) {
+      return { data: null, error: 'Espera 5 minutos después de marcar "Llegué" para reportar que el pasajero no se presentó.' };
+    }
     return serviceError('cancel-trip', result.error);
   }
   if (!result.data) {

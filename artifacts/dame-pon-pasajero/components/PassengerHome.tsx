@@ -1,5 +1,5 @@
 import { Feather } from '@expo/vector-icons';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppButton } from '@workspace/dame-pon-shared/components/AppButton';
 import { BrandMark } from '@workspace/dame-pon-shared/components/BrandMark';
@@ -10,6 +10,8 @@ import { TripCompletionScreen } from '@workspace/dame-pon-shared/components/Trip
 import { TripFareSummary } from '@workspace/dame-pon-shared/components/TripFareSummary';
 import { TripFareEstimate } from '@workspace/dame-pon-shared/components/FareEstimateCard';
 import { WaitTimer } from '@workspace/dame-pon-shared/components/WaitTimer';
+import { formatUsd } from '@workspace/dame-pon-shared/lib/fareEstimate';
+import { passengerCancelFeeCents } from '@workspace/dame-pon-shared/lib/waitFee';
 import { useColors } from '@workspace/dame-pon-shared/hooks/useColors';
 import { useRoadRoute } from '@workspace/dame-pon-shared/hooks/useRoadRoute';
 import { tripRoutePoints } from '@workspace/dame-pon-shared/lib/roadRouting';
@@ -92,7 +94,15 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
                 </Text>
               </View>
             ) : null}
-            <AppButton label="Cancelar viaje" variant="secondary" onPress={home.cancel} loading={home.actionLoading} />
+            <AppButton label="Cancelar viaje" variant="secondary" onPress={() => {
+              const fee = passengerCancelFeeCents(home.activeTrip);
+              Alert.alert('¿Cancelar el viaje?',
+                fee > 0
+                  ? `Tu conductor ya va en camino o llegó. Si cancelas ahora se cobrarán ${formatUsd(fee)}, que se sumarán a tu próximo viaje.`
+                  : 'Puedes cancelar sin costo.',
+                [{ text: 'No cancelar', style: 'cancel' },
+                 { text: fee > 0 ? `Cancelar (${formatUsd(fee)})` : 'Cancelar viaje', style: 'destructive', onPress: () => void home.cancel() }]);
+            }} loading={home.actionLoading} />
           </View>
 
         {isActiveTripStatus(home.activeTrip.status) ? (

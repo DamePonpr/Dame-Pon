@@ -19,3 +19,14 @@ test('reloj y tiempo transcurrido', () => {
   assert.equal(waitElapsedSeconds(null, now), 0);
   assert.equal(waitElapsedSeconds('2026-12-09T20:05:00Z', now), 0);
 });
+
+import { noShowSecondsLeft, passengerCancelFeeCents } from '../src/lib/waitFee.ts';
+test('cargo por cancelación: gratis hasta 2 min de aceptado, $5 después o con el conductor ya llegado', () => {
+  const now = Date.parse('2026-12-10T14:00:00Z');
+  assert.equal(passengerCancelFeeCents({ status: 'requested' }, now), 0);
+  assert.equal(passengerCancelFeeCents({ status: 'accepted', accepted_at: '2026-12-10T13:59:00Z' }, now), 0);
+  assert.equal(passengerCancelFeeCents({ status: 'accepted', accepted_at: '2026-12-10T13:57:00Z' }, now), 500);
+  assert.equal(passengerCancelFeeCents({ status: 'arrived', accepted_at: '2026-12-10T13:59:30Z' }, now), 500);
+  assert.equal(noShowSecondsLeft('2026-12-10T13:58:00Z', now), 180);
+  assert.equal(noShowSecondsLeft('2026-12-10T13:50:00Z', now), 0);
+});

@@ -22,6 +22,7 @@ import { TripFareSummary } from '@workspace/dame-pon-shared/components/TripFareS
 import { FareEstimateCard, TripFareEstimate } from '@workspace/dame-pon-shared/components/FareEstimateCard';
 import { WaitTimer } from '@workspace/dame-pon-shared/components/WaitTimer';
 import { NavigationButtons } from './NavigationButtons';
+import { NoShowButton } from './NoShowButton';
 
 const coverageOptions: Array<{
   mode: DriverServiceCoverageMode;
@@ -239,6 +240,10 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
                 loading={home.actionLoading}
                 style={styles.tripAction}
               />
+              {home.activeTrip.status === 'arrived' ? (
+                <NoShowButton arrivedAt={home.activeTrip.arrived_at} onReport={() => void home.cancel('no_show')}
+                  loading={home.actionLoading} style={styles.tripAction} />
+              ) : null}
               <AppButton label="Cancelar" variant="secondary" onPress={() => void home.cancel()} loading={home.actionLoading} style={styles.tripAction} />
               <AppButton label="Chat" variant="secondary" onPress={() => router.push('/(root)/(tabs)/chat')} style={styles.tripAction} />
             </View>
