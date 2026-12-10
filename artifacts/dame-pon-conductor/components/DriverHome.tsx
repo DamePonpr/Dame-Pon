@@ -21,6 +21,7 @@ import { RoadRouteCard } from '@workspace/dame-pon-shared/components/RoadRouteCa
 import { TripFareSummary } from '@workspace/dame-pon-shared/components/TripFareSummary';
 import { FareEstimateCard, TripFareEstimate } from '@workspace/dame-pon-shared/components/FareEstimateCard';
 import { WaitTimer } from '@workspace/dame-pon-shared/components/WaitTimer';
+import { NavigationButtons } from './NavigationButtons';
 
 const coverageOptions: Array<{
   mode: DriverServiceCoverageMode;
@@ -102,7 +103,7 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
         <Text accessibilityLiveRegion="polite" style={[styles.cardCaption, { color: colors.mutedForeground }]}>{home.tracking.message}</Text>
         <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>
           {home.tracking.lastPublishedAt ? `Última confirmación: ${new Date(home.tracking.lastPublishedAt).toLocaleTimeString('es-PR')}. ` : ''}
-          Solo primer plano: al minimizar o cerrar sesión se detiene el GPS y quedas No disponible.
+          Sin viaje activo, al salir de la app más de 10 segundos o cerrar sesión se detiene el GPS y quedas No disponible. Durante un viaje el GPS sigue activo aunque navegues con Waze o Google Maps.
         </Text>
         {home.tracking.state === 'permission_denied' && Platform.OS !== 'web' ? (
           <AppButton label="Abrir ajustes de ubicación" variant="secondary" onPress={async () => {
@@ -216,6 +217,11 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
                 ? home.activeTrip.fare_estimate + (home.activeTrip.wait_fee_cents ?? 0) / 100 : null)} />
               : <TripFareSummary trip={home.activeTrip}/>}
             {home.activeTrip.status === 'arrived' ? <WaitTimer arrivedAt={home.activeTrip.arrived_at} audience="driver" /> : null}
+            {home.activeTrip.status === 'in_progress'
+              ? <NavigationButtons label="Navegar al destino" target={{ latitude: home.activeTrip.dropoff_lat, longitude: home.activeTrip.dropoff_lng }} />
+              : home.activeTrip.status === 'accepted'
+                ? <NavigationButtons label="Navegar a la recogida" target={{ latitude: home.activeTrip.pickup_lat, longitude: home.activeTrip.pickup_lng }} />
+                : null}
             <View style={styles.tripActions}>
               {home.activeTrip.status === 'accepted' ? (
                 <AppButton label="Llegué" variant="secondary" onPress={() => void home.markArrived()}

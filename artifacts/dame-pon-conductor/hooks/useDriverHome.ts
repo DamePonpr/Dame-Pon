@@ -185,6 +185,11 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
   useEffect(() => { void refresh(); }, [refresh]);
+  // Keep GPS flowing (foreground service) while a trip is underway, so the
+  // driver can navigate with Waze / Google Maps without going offline.
+  const tripLive = !!activeTrip && ['accepted', 'arrived', 'in_progress'].includes(activeTrip.status);
+  const setTripActive = presence.setTripActive;
+  useEffect(() => { setTripActive?.(tripLive); }, [setTripActive, tripLive]);
 
   const toggleOnline = useCallback((value: boolean) => mutate(async current => {
     await presence.toggle(value);

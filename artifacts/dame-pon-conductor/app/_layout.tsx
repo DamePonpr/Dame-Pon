@@ -10,6 +10,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { AuthProvider } from "@workspace/dame-pon-shared/context/AuthContext";
 import { DriverPresenceProvider } from "../context/DriverPresenceContext";
+// Registers the background trip-location task at startup (must be top level).
+import "../lib/tripLocationTask";
 import { ThemeProvider } from "@workspace/dame-pon-shared/context/ThemeContext";
 import { ErrorBoundary } from "@workspace/dame-pon-shared/components/ErrorBoundary";
 import { GlobalErrorHandler } from "@workspace/dame-pon-shared/components/GlobalErrorHandler";

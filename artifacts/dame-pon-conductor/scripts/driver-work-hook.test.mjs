@@ -32,7 +32,7 @@ function harness({active=null,work={data:context,error:null,available:true},over
   const preferences={getDriverWorkContext:async()=>work,setDriverWorkCoverage:async coverage=>({data:{...context,coverage},error:null,available:true}),
     acceptTripWithPreferences:async(_,choice,driver)=>{calls.configured++;backend=trip(driver);work={data:{...context,activeTripPreference:{tripId:backend.id,afterTrip:choice}},error:null,available:true};return{data:backend,error:null};}};
   Object.assign(service,overrides.service);Object.assign(preferences,overrides.preferences);
-  const presence={online:true,snapshot:{location:null},toggle:async()=>{}};
+  const presence={online:true,snapshot:{location:null},toggle:async()=>{},setTripActive:value=>{calls.tripActive=value;}};
   const exports={};vm.runInNewContext(code,{exports,console,Symbol,require:name=>{
     if(name==='react')return react;
     if(name.includes('DriverPresenceContext'))return{useDriverPresence:()=>presence};
@@ -57,3 +57,4 @@ test('status and cancellation mutations cannot run concurrently',async()=>{const
 test('a late vehicle save cannot replace setup of another account',async()=>{const d=deferred();const h=harness({overrides:{service:{saveDriverSetup:()=>d.promise}}});await h.flush();const pending=h.home.saveVehicle();await h.actor('B');d.resolve({data:{driver:{id:'A'},vehicle:{id:'old'}},error:null});await pending;await h.flush();assert.equal(h.home.setup.driver.id,'B');});
 test('only a preference bound to this trip suppresses the legacy base prompt',async()=>{for(const matching of [true,false]){const h=harness({active:trip(),work:{data:{...context,activeTripPreference:{tripId:matching?'trip-A':'other-trip',afterTrip:'stay'}},error:null,available:true}});await h.flush();await h.home.updateStatus('completed');await h.flush();assert.equal(!!h.home.decision,!matching);assert.equal(!!h.home.completion,matching);}});
 test('a new onSessionExpired callback on every render does not reload in a loop',async()=>{let loads=0;const h=harness({overrides:{service:{getDriverSetup:async driver=>{loads++;return{data:{driver:{id:driver,municipio_base:'Ponce',municipio_activo:'San Juan'},vehicle:{id:'v'}},error:null};}}}});await h.flush();await h.flush();await h.flush();h.render();await h.flush();assert.ok(loads<=2,`getDriverSetup se llamó ${loads} veces`);});
+test('GPS keeps flowing (trip service on) only while a trip is underway',async()=>{const h=harness({active:trip('A','accepted')});await h.flush();assert.equal(h.calls.tripActive,true);h.setBackend(trip('A','in_progress'));await h.home.retry();await h.flush();assert.equal(h.calls.tripActive,true);h.setBackend(null);await h.home.retry();await h.flush();assert.equal(h.calls.tripActive,false);});

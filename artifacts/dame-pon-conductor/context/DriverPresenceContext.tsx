@@ -1,16 +1,19 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 import { useAuth } from '@workspace/dame-pon-shared/context/AuthContext';
 import { createDriverTracker, GPS_STALE_MS, type GpsFix, type TrackingSnapshot } from '@workspace/dame-pon-shared/lib/driverTracking';
 import { openDriverPresenceSession, publishDriverPresence } from '@workspace/dame-pon-shared/lib/presenceService';
 import { supabase } from '@workspace/dame-pon-shared/lib/supabase';
+import { onTripLocation, startTripLocationService, stopTripLocationService } from '../lib/tripLocationTask';
 
 const initial: TrackingSnapshot = { enabled: false, state: 'offline', message: 'No disponible. Activa Disponible para compartir GPS.', location: null, lastPublishedAt: null };
 interface PresenceValue {
   snapshot: TrackingSnapshot;
   online: boolean;
   toggle: (enabled: boolean) => Promise<void>;
+  /** While a trip is active, keep sharing GPS even if the driver opens Waze. */
+  setTripActive: (active: boolean) => void;
 }
 const PresenceContext = createContext<PresenceValue | null>(null);
 
@@ -42,6 +45,7 @@ export function DriverPresenceProvider({ children }: { children: ReactNode }) {
   const [snapshot, setSnapshot] = useState<TrackingSnapshot>(initial);
   const trackerRef = useRef<ReturnType<typeof createDriverTracker> | null>(null);
   const [clock, setClock] = useState(Date.now());
+  const tripActiveRef = useRef(false);
   const userId = !auth.isLoading && auth.profile?.role === 'conductor'
     && auth.profile.id === auth.user?.id ? auth.user.id : null;
 
@@ -66,11 +70,16 @@ export function DriverPresenceProvider({ children }: { children: ReactNode }) {
         if (current.data.session?.user.id !== userId) throw new Error('La sesión de conductor cambió.');
         return openDriverPresenceSession();
       },
-      watch: async (onFix, onError) => Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.High, timeInterval: 5_000, distanceInterval: 0 },
-        (value) => onFix(fixFromLocation(value)),
-        onError,
-      ),
+      watch: async (onFix, onError) => {
+        const foreground = await Location.watchPositionAsync(
+          { accuracy: Location.Accuracy.High, timeInterval: 5_000, distanceInterval: 0 },
+          (value) => onFix(fixFromLocation(value)),
+          onError,
+        );
+        // Fixes from the trip foreground service (driver navigating in Waze).
+        const offBackground = onTripLocation((value) => onFix(fixFromLocation(value)));
+        return { remove: () => { foreground.remove(); offBackground(); } };
+      },
       publish: async (fix, _start, session) => {
         const current = await supabase.auth.getSession();
         if (current.data.session?.user.id !== userId) {
@@ -90,17 +99,17 @@ export function DriverPresenceProvider({ children }: { children: ReactNode }) {
     let backgroundTimer: ReturnType<typeof setTimeout> | undefined;
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') { clearTimeout(backgroundTimer); backgroundTimer = undefined; return; }
-      if (state !== 'background' || backgroundTimer) return;
+      if (state !== 'background' || backgroundTimer || tripActiveRef.current) return;
       backgroundTimer = setTimeout(() => {
         backgroundTimer = undefined;
-        if (AppState.currentState !== 'active') {
+        if (AppState.currentState !== 'active' && !tripActiveRef.current) {
           void tracker.stop('paused', 'GPS pausado al salir de la app. Al volver, activa Disponible de nuevo.');
         }
       }, BACKGROUND_PAUSE_GRACE_MS);
     });
     const timer = setInterval(() => {
       setClock(Date.now());
-      if (AppState.currentState === 'active') void tracker.tick();
+      if (AppState.currentState === 'active' || tripActiveRef.current) void tracker.tick();
     }, 5_000);
     void reset;
     return () => {
@@ -110,15 +119,24 @@ export function DriverPresenceProvider({ children }: { children: ReactNode }) {
       clearTimeout(backgroundTimer);
       appState.remove();
       unsubscribeLogout();
+      tripActiveRef.current = false;
+      void stopTripLocationService().catch(() => undefined);
       void tracker.stop();
     };
   }, [userId, auth.registerBeforeSignOut]);
+
+  const setTripActive = useCallback((active: boolean) => {
+    if (tripActiveRef.current === active) return;
+    tripActiveRef.current = active;
+    const change = active ? startTripLocationService() : stopTripLocationService();
+    void change.catch((error) => console.warn('[Pa’Hora] servicio de ubicación del viaje:', error));
+  }, []);
 
   const online = snapshot.state === 'tracking' && snapshot.lastPublishedAt !== null
     && clock - snapshot.lastPublishedAt <= GPS_STALE_MS;
   return (
     <PresenceContext.Provider value={{
-      snapshot, online,
+      snapshot, online, setTripActive,
       toggle: async (enabled) => {
         if (!trackerRef.current || AppState.currentState !== 'active') return;
         if (enabled) await trackerRef.current.start();

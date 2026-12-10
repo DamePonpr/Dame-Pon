@@ -84,6 +84,7 @@
     "expo-local-authentication": "^57.0.3",
     "expo-notifications": "~57.0.17",
     "expo-secure-store": "^57.0.4",
+    "expo-task-manager": "~57.0.24",
     "nativewind": "^4.2.7",
     "react-native-css-interop": "^0.2.7",
     "react-native-keyboard-aware-scroll-view": "^0.9.5",

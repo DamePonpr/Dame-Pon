@@ -37,7 +37,8 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Pa’Hora Conductor usa tu ubicación para recibir solicitudes y llevar el viaje al pasajero.",
-          "isAndroidBackgroundLocationEnabled": false
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       [
