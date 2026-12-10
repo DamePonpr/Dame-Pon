@@ -74,13 +74,17 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
   const scoped = owner.current === userId;
   const currentActor = (token: typeof actor.current) => actor.current === token;
 
+  // The parent passes a new callback each render; a ref keeps handleError
+  // (and everything that depends on it) stable so data loads don't loop.
+  const sessionExpiredRef = useRef(onSessionExpired);
+  sessionExpiredRef.current = onSessionExpired;
   const handleError = useCallback((message: string) => {
     if (isLikelySessionError(message)) {
-      onSessionExpired();
+      sessionExpiredRef.current();
       return;
     }
     setError(message);
-  }, [onSessionExpired]);
+  }, []);
 
   const loadPickup = useCallback(async () => {
     const token = actor.current;

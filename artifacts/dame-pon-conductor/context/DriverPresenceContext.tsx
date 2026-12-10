@@ -21,6 +21,9 @@ function fixFromLocation(value: Location.LocationObject): GpsFix {
   };
 }
 
+/** Time out of the app before GPS presence pauses (covers Android system dialogs). */
+export const BACKGROUND_PAUSE_GRACE_MS = 10_000;
+
 async function currentFix(): Promise<GpsFix> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -82,8 +85,18 @@ export function DriverPresenceProvider({ children }: { children: ReactNode }) {
     // driver's availability or stop a different device's presence.
     const reset = tracker.stop();
     const unsubscribeLogout = auth.registerBeforeSignOut(() => tracker.stop());
+    // Android briefly reports 'background' while its own permission / location
+    // accuracy dialogs are open. Only pause when the driver really stays out.
+    let backgroundTimer: ReturnType<typeof setTimeout> | undefined;
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'background') void tracker.stop('paused', 'GPS pausado al salir de la app. Al volver, activa Disponible de nuevo.');
+      if (state === 'active') { clearTimeout(backgroundTimer); backgroundTimer = undefined; return; }
+      if (state !== 'background' || backgroundTimer) return;
+      backgroundTimer = setTimeout(() => {
+        backgroundTimer = undefined;
+        if (AppState.currentState !== 'active') {
+          void tracker.stop('paused', 'GPS pausado al salir de la app. Al volver, activa Disponible de nuevo.');
+        }
+      }, BACKGROUND_PAUSE_GRACE_MS);
     });
     const timer = setInterval(() => {
       setClock(Date.now());
@@ -94,6 +107,7 @@ export function DriverPresenceProvider({ children }: { children: ReactNode }) {
       mounted = false;
       trackerRef.current = null;
       clearInterval(timer);
+      clearTimeout(backgroundTimer);
       appState.remove();
       unsubscribeLogout();
       void tracker.stop();

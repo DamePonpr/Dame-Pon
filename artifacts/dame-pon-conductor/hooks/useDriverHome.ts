@@ -84,10 +84,14 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
     activeTripRef.current = trip;
     setActiveTrip(trip);
   }, []);
+  // The parent passes a new callback on every render; keep it in a ref so
+  // handleError/refresh stay stable (otherwise refresh re-ran in a loop).
+  const sessionExpiredRef = useRef(onSessionExpired);
+  sessionExpiredRef.current = onSessionExpired;
   const handleError = useCallback((message: string) => {
-    if (isLikelySessionError(message)) onSessionExpired();
+    if (isLikelySessionError(message)) sessionExpiredRef.current();
     else setError(message);
-  }, [onSessionExpired]);
+  }, []);
 
   const refresh = useCallback(async () => {
     if (!userId || actor.current.id !== userId || refreshInFlight.current || mutation.current) return;
