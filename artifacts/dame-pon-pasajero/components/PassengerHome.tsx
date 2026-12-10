@@ -70,11 +70,11 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
         </View>
 
         <View style={{ paddingHorizontal: 20 }}><RoadRouteCard state={road} retry={road.retry} /></View>
-        {home.actionLoading ? <Text style={[styles.helper, { color: colors.mutedForeground }]}>Solicitando tu Pon…</Text> : null}
+        {home.actionLoading ? <Text style={[styles.helper, { color: colors.mutedForeground }]}>Solicitando tu viaje…</Text> : null}
         {home.error ? <Text style={[styles.error, { color: colors.destructive }]}>{home.error}</Text> : null}
 
           <View style={[styles.activeCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.activeEyebrow, { color: colors.mutedForeground }]}>PON ACTIVO</Text>
+            <Text style={[styles.activeEyebrow, { color: colors.mutedForeground }]}>VIAJE ACTIVO</Text>
             <Text style={[styles.activeTitle, { color: colors.foreground }]}>{tripStatus(home.activeTrip.status)}</Text>
             {home.activeTrip.fare_final == null && home.activeTrip.fare_estimate == null
               ? <TripFareEstimate trip={home.activeTrip} scope={userId ?? 'passenger'} audience="passenger" />
@@ -92,7 +92,7 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
                 </Text>
               </View>
             ) : null}
-            <AppButton label="Cancelar Pon" variant="secondary" onPress={home.cancel} loading={home.actionLoading} />
+            <AppButton label="Cancelar viaje" variant="secondary" onPress={home.cancel} loading={home.actionLoading} />
           </View>
 
         {isActiveTripStatus(home.activeTrip.status) ? (

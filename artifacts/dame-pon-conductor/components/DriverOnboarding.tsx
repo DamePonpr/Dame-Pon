@@ -533,7 +533,7 @@ function ActivationScreen({ code, setCode, expiresAt, error, busy, onGenerate, o
     <View style={[styles.center, { backgroundColor: colors.background, padding: 24 }]}>
       <BrandLogo role="conductor" style={styles.logo} />
       <Text style={[styles.title, { color: colors.foreground, textAlign: 'center' }]}>Tu registro fue aprobado</Text>
-      <Text style={[styles.copy, { color: colors.mutedForeground, textAlign: 'center' }]}>Ingresa tu código de activación para mostrar el mapa y activar Recibir Pon.</Text>
+      <Text style={[styles.copy, { color: colors.mutedForeground, textAlign: 'center' }]}>Ingresa tu código de activación para mostrar el mapa y empezar a recibir viajes.</Text>
       <TextInput
         value={code}
         onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}

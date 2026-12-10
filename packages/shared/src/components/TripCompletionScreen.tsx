@@ -22,7 +22,7 @@ export function TripCompletionScreen({ trip, isDriver, onContinue }: TripComplet
         <Feather name="check" size={34} color={colors.star} />
       </View>
       <Text style={[styles.title, { color: colors.foreground }]}>
-        {isDriver ? 'Viaje completado. Gracias por Darle Pon.' : '¡Llegaste! Gracias por pedir Pon.'}
+        {isDriver ? 'Viaje completado. Gracias por manejar con Pa’Hora.' : '¡Llegaste! Gracias por viajar con Pa’Hora.'}
       </Text>
       <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
         {isDriver ? `Tu próximo destino puede ser ${municipality}.` : `Esperamos verte pronto en ${municipality}.`}
@@ -32,7 +32,7 @@ export function TripCompletionScreen({ trip, isDriver, onContinue }: TripComplet
         style={({ pressed }) => [styles.button, { backgroundColor: colors.primary, opacity: pressed ? 0.8 : 1 }]}
       >
         <Text style={[styles.buttonText, { color: colors.primaryForeground }]}>
-          {isDriver ? `Un viaje más por ${municipality}` : `Otro Pon por ${municipality}`}
+          {isDriver ? `Un viaje más por ${municipality}` : `Otro viaje por ${municipality}`}
         </Text>
       </Pressable>
     </View>
