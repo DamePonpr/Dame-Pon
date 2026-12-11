@@ -190,29 +190,29 @@ test('la nueva ruta de reserva conserva el bloqueo autenticado del rol pasajero'
   assert.match(route, /auth\.user/);
 });
 
-test('el registro del conductor y Pueblo activo se conservan en su app separada', () => {
+test('el registro del conductor y su cobertura se conservan en su app separada', () => {
   const driverRegistration = readFileSync(resolve(workspace,
     'artifacts/dame-pon-conductor/app/(auth)/sign-up.tsx'), 'utf8');
   const driverHome = readFileSync(resolve(workspace,
     'artifacts/dame-pon-conductor/components/DriverHome.tsx'), 'utf8');
   assert.match(driverRegistration, /Municipio base \(obligatorio\)/);
   assert.match(driverRegistration, /role = "conductor"/);
-  assert.match(driverHome, /Pueblo activo/);
-  assert.match(driverHome, /changeActiveMunicipality/);
+  assert.match(driverHome, /Dónde recibir viajes/);
+  assert.match(driverHome, /RADIUS_KEY/);
 });
 
-test('las tres coberturas están solo en conductor y la UI no las activa sin backend/geografía', () => {
+test('las tres coberturas (por distancia) están solo en conductor y filtran las solicitudes', () => {
   const passenger = [
     'artifacts/dame-pon-pasajero/components/PassengerBookingScreen.tsx',
     'artifacts/dame-pon-pasajero/components/PassengerBookingExperience.tsx',
     'artifacts/dame-pon-pasajero/components/PassengerHome.tsx',
   ].map(passengerApp).join('\n');
   const driver = passengerApp('artifacts/dame-pon-conductor/components/DriverHome.tsx');
-  assert.doesNotMatch(passenger, /Municipios limítrofes|Toda la isla de Puerto Rico|Solo mi municipio/);
-  assert.match(driver, /Solo mi municipio/);
-  assert.match(driver, /Municipios limítrofes/);
-  assert.match(driver, /Toda la isla de Puerto Rico/);
-  assert.match(driver, /home\.serviceCoverage\?\.canChange === true/);
-  assert.match(driver, /Pueblo activo/);
+  assert.doesNotMatch(passenger, /Cerca de mí|Mi zona|Dónde recibir viajes/);
+  assert.match(driver, /Cerca de mí/);
+  assert.match(driver, /Mi zona/);
+  assert.match(driver, /Toda la isla/);
+  assert.match(driver, /RADIUS_KM\[radius\]/);
+  assert.doesNotMatch(driver, /<DriverWorkCoverageCard|Ámbito de servicio/);
 });
 
