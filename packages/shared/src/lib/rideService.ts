@@ -956,6 +956,13 @@ export async function getDriverActiveTrip(driverId: string): Promise<ServiceResu
   return { data: null, error: null };
 }
 
+/** Did this passenger request end because no driver took it in time? */
+export async function wasRequestExpired(tripId: string): Promise<boolean> {
+  const result = await supabase.from('passenger_trips').select('status,cancelled_by,cancel_reason').eq('id', tripId).maybeSingle();
+  const row = result.data as { status?: string; cancelled_by?: string | null; cancel_reason?: string | null } | null;
+  return !result.error && row?.status === 'cancelled' && row.cancelled_by === 'system' && row.cancel_reason === 'no_driver';
+}
+
 export async function getTripHistory(
   userId: string,
   role: UserRole,
@@ -1084,6 +1091,9 @@ export async function acceptTrip(tripId: string, driverId: string): Promise<Serv
     .maybeSingle();
 
   if (result.error) {
+    if ((result.error.message ?? '').includes('request_expired')) {
+      return { data: null, error: 'Esta solicitud ya venció: nadie la aceptó a tiempo. El pasajero puede pedir otra vez.' };
+    }
     return serviceError('accept-trip', result.error);
   }
 

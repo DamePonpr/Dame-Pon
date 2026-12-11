@@ -15,6 +15,7 @@ import { quotesRequired } from '@workspace/dame-pon-shared/lib/quoteClient';
 import type { PassengerRequestSnapshot } from '../lib/passenger-trip-draft';
 import {
   cancelTrip,
+  wasRequestExpired,
   getAvailableRideCategories,
   getPassengerActiveTrip,
   getTripHistory,
@@ -55,6 +56,7 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
   const requestKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const requesting = useRef(false);
   const [tripLoadReady, setTripLoadReady] = useState(false);
+  const [notice, setNotice] = useState('');
   const actor = useRef({ id: userId, epoch: 0 });
   const owner = useRef(userId);
   const activeTripRef = useRef<Trip | null>(null);
@@ -173,6 +175,14 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
         readyRef.current = false; setTripLoadReady(false); handleError(tripResult.error);
       } else {
         const trip = tripResult.data && isActiveTripStatus(tripResult.data.status) ? tripResult.data : null;
+        const previous = activeTripRef.current;
+        if (previous && !trip && !previous.driver_id) {
+          // The request ended without a driver: tell the passenger if it expired.
+          if (await wasRequestExpired(previous.id).catch(() => false) && current()) {
+            setNotice('Ningún conductor aceptó tu solicitud en 5 minutos, así que se canceló sola. No se te cobró nada. Puedes pedir otra vez.');
+          }
+        }
+        if (trip) setNotice('');
         activeTripRef.current = trip; setActiveTrip(trip);
         readyRef.current = true; setTripLoadReady(true);
         if (trip?.driver_id) {
@@ -435,6 +445,8 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
     driverLocation,
     driverPresence: presence,
     error: scoped ? error : '',
+    notice: scoped ? notice : '',
+    clearNotice: () => setNotice(''),
     completion: scoped ? completion : null,
     clearError: () => setError(''),
     submissionUncertain: submissionGate.current.getState().uncertain,

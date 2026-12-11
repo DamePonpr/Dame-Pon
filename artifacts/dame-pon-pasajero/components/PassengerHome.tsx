@@ -78,6 +78,9 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
           <View style={[styles.activeCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[styles.activeEyebrow, { color: colors.mutedForeground }]}>VIAJE ACTIVO</Text>
             <Text style={[styles.activeTitle, { color: colors.foreground }]}>{tripStatus(home.activeTrip.status)}</Text>
+            {home.activeTrip.status === 'requested' || home.activeTrip.status === 'offered'
+              ? <Text testID="passenger-request-timeout-hint" style={[styles.helper, { paddingHorizontal: 0, marginTop: 2, color: colors.mutedForeground }]}>Si nadie acepta en 5 minutos, la solicitud se cancela sola y no se te cobra nada.</Text>
+              : null}
             {home.activeTrip.fare_final == null && home.activeTrip.fare_estimate == null
               ? <TripFareEstimate trip={home.activeTrip} scope={userId ?? 'passenger'} audience="passenger" />
               : <TripFareSummary trip={home.activeTrip} />}

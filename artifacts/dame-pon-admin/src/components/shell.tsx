@@ -12,6 +12,7 @@ const NAV = [
   { href: '/incidents', label: 'Incidentes', icon: ShieldAlert },
   { href: '/support', label: 'Soporte', icon: CircleHelp },
   { href: '/trips', label: 'Viajes', icon: RouteIcon },
+  { href: '/active', label: 'En curso', icon: Car },
   { href: '/pricing', label: 'Tarifas', icon: Tags },
 ];
 

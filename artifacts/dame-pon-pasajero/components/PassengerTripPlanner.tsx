@@ -160,6 +160,10 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
     } finally { submitting.current = false; }
   };
   const error = localError || home.error;
+  const infoNotice = home.notice ? <Pressable testID="passenger-request-expired" accessibilityRole="button" onPress={home.clearNotice}
+    style={{ borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, borderRadius: 14, padding: 12, gap: 4 }}>
+    <Text accessibilityLiveRegion="polite" style={{ color: colors.foreground, fontFamily: 'Jakarta-Medium' }}>{home.notice}</Text>
+    <Text style={{ color: colors.mutedForeground, fontFamily: 'Jakarta', fontSize: 12 }}>Toca para cerrar</Text></Pressable> : null;
   const errorNotice = error ? <Text selectable accessibilityLiveRegion="polite" style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null;
   const backButton = (id: string) => <Pressable testID={id} accessibilityRole="button" accessibilityLabel="Volver" onPress={goBack}
     style={[styles.back, { backgroundColor: colors.card, borderColor: colors.border }]}><Feather name="arrow-left" size={22} color={colors.foreground} /></Pressable>;
@@ -187,7 +191,7 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
         initialLocation={destination?.address ?? null} editable={!locked} onQueryChange={text => editPoint('destination', text)}
         onSelectionCleared={() => dispatch(userId, { type: 'select', field: 'destination', point: null })} handlePress={point => choosePoint('destination', point)} />
       <Text style={[styles.copy, { color: colors.mutedForeground }]}>Selecciona una dirección de las sugerencias para confirmar cada punto.</Text>
-      {errorNotice}
+      {infoNotice}{errorNotice}
       <AppButton testID="passenger-review-route" label="Ver recorrido" disabled={!isPuertoRicoPoint(origin) || !isPuertoRicoPoint(destination) || locked}
         onPress={() => { Keyboard.dismiss(); setExpanded(false); dispatch(userId, { type: 'stage', stage: 'review' }); }} />
     </KeyboardAwareScrollView>
@@ -214,7 +218,7 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
         }} style={[styles.where, { backgroundColor: colors.secondary }]}><Feather name="search" size={24} color={colors.primary} />
           <Text style={[styles.whereText, { color: colors.foreground }]}>{scoped && draft.uncertain ? 'Revisar solicitud pendiente' : '¿A dónde vas?'}</Text></Pressable>
         <Text style={[styles.copy, { color: colors.mutedForeground }]}>Planifica el recorrido antes de pedir tu viaje.</Text>
-        {errorNotice}
+        {infoNotice}{errorNotice}
         {home.loading ? <Text style={{ color: colors.mutedForeground }}>Cargando tus viajes…</Text> : null}
         {!home.tripLoadReady && !home.loading ? <AppButton label="Reintentar conexión" variant="secondary" onPress={home.retry} /> : null}
         <Text style={[styles.label, { color: colors.foreground }]}>Viajes recientes</Text>
@@ -301,7 +305,7 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
             <Text style={{ color: colors.foreground, fontFamily: 'Jakarta', fontSize: 13, flexShrink: 1 }}>{name}</Text>
             <Text style={{ color: colors.mutedForeground, fontFamily: 'Jakarta-Medium', fontSize: 12 }}>Próximamente</Text></View>)}</View> : null}
         {draft.uncertain ? <Text accessibilityLiveRegion="polite" style={[styles.copy, { color: colors.foreground }]}>La respuesta quedó pendiente. Conservamos los mismos datos: reintenta para comprobar esta solicitud sin duplicarla.</Text> : null}
-        {errorNotice}
+        {infoNotice}{errorNotice}
         {!home.tripLoadReady && !home.loading ? <AppButton label="Reintentar conexión" variant="secondary" onPress={home.retry} /> : null}
       </PassengerRideSheet>
     </>}
