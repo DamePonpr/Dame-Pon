@@ -383,3 +383,20 @@ test('ámbito del pasajero: únicamente SU viaje asignado activo; cambia al camb
   assert.notEqual(assignedTripScope('passenger-a', { ...trip, id: 'trip-b' }).key, scope.key);
   assert.notEqual(assignedTripScope('passenger-a', { ...trip, driver_id: 'driver-b' }).key, scope.key);
 });
+
+test('al activar Disponible con el GPS apagado se pide encenderlo; el heartbeat nunca lo pide', async () => {
+  const asked = [];
+  let on = false;
+  const f = fixture({ servicesEnabled: async (request) => { asked.push(request); if (request) on = true; return on; } });
+  await f.tracker.start();
+  assert.deepEqual(asked, [true]);
+  assert.equal(f.tracker.getSnapshot().state, 'tracking');
+  f.advance(25_000);
+  await f.tracker.tick();
+  assert.deepEqual(asked, [true, false]);
+
+  const off = fixture({ servicesEnabled: async () => false });
+  await off.tracker.start();
+  assert.equal(off.tracker.getSnapshot().state, 'services_disabled');
+  assert.match(off.tracker.getSnapshot().message ?? '', /Ubicación/);
+});

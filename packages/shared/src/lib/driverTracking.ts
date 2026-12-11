@@ -69,7 +69,8 @@ export function assignedPresenceView(record: {
 interface TrackingAdapters {
   now: () => number;
   permission: (request: boolean) => Promise<boolean>;
-  servicesEnabled: () => Promise<boolean>;
+  /** request=true may show the system "turn on location" prompt (Android). */
+  servicesEnabled: (request?: boolean) => Promise<boolean>;
   getFix: () => Promise<GpsFix>;
   openSession: () => Promise<TrackingSession>;
   watch: (onFix: (fix: GpsFix) => void, onError: (message: string) => void) => Promise<{ remove: () => void }>;
@@ -182,9 +183,9 @@ export function createDriverTracker(io: TrackingAdapters) {
       const permitted = await io.permission(true);
       if (version !== generation) return;
       if (!permitted) return await stop('permission_denied', 'Permiso de ubicación denegado. Permítelo en Ajustes y vuelve a activar Disponible.');
-      const services = await io.servicesEnabled();
+      const services = await io.servicesEnabled(true);
       if (version !== generation) return;
-      if (!services) return await stop('services_disabled', 'La ubicación del teléfono está desactivada. Actívala y vuelve a intentarlo.');
+      if (!services) return await stop('services_disabled', 'La ubicación (GPS) del teléfono está apagada. Bájala desde arriba de la pantalla, toca "Ubicación" para encenderla y vuelve a activar Disponible.');
       const fix = await io.getFix();
       if (version !== generation) return;
       if (!validGpsFix(fix, io.now())) throw new Error('No hay una lectura GPS reciente con precisión de 100 m o mejor.');
@@ -223,7 +224,7 @@ export function createDriverTracker(io: TrackingAdapters) {
       const permitted = await io.permission(false);
       if (version !== generation) return;
       if (!permitted) return await stop('permission_denied', 'Se retiró el permiso de ubicación. GPS detenido.');
-      const services = await io.servicesEnabled();
+      const services = await io.servicesEnabled(false);
       if (version !== generation) return;
       if (!services) return await stop('services_disabled', 'La ubicación del teléfono se desactivó. GPS detenido.');
       if (!latest || io.now() - latest.timestamp >= 15_000) {

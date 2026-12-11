@@ -111,6 +111,7 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
     });
   }, [locations, mapReady,cameraBottomPadding]);
 
+  const ornamentBottom = cameraBottomPadding > 32 ? cameraBottomPadding : 8;
   return (
     <View style={styles.container}>
       <MapLibreMap
@@ -118,6 +119,9 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
         mapStyle={mapStyle}
         attribution
         logo
+        // Keep the MapLibre logo and (i) above bottom sheets and the tab bar, where they can be tapped.
+        logoPosition={{ bottom: ornamentBottom, left: 12 }}
+        attributionPosition={{ bottom: ornamentBottom, right: 12 }}
         compass={false}
         scaleBar={false}
         onDidFinishLoadingMap={() => {

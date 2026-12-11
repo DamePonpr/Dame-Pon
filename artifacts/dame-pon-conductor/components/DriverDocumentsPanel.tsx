@@ -70,7 +70,7 @@ export function DriverDocumentsPanel({ userId }: { userId: string }) {
               <Text style={[styles.status, { color: document?.status === 'approved' ? colors.primary : colors.mutedForeground }]}>
                 {statusLabel(document?.status)}
               </Text>
-              {document?.review_notes ? <Text style={[styles.note, { color: colors.destructive }]}>{document.review_notes}</Text> : null}
+              {document?.review_notes ? <Text style={[styles.note, { color: document.status === 'rejected' ? colors.destructive : colors.mutedForeground }]}>{document.review_notes}</Text> : null}
             </View>
             {document?.status !== 'approved' ? <AppButton
               label={document ? 'Reemplazar' : 'Subir'}

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { useAuth } from '@workspace/dame-pon-shared/context/AuthContext';
 import { createDriverTracker, GPS_STALE_MS, type GpsFix, type TrackingSnapshot } from '@workspace/dame-pon-shared/lib/driverTracking';
@@ -63,7 +63,13 @@ export function DriverPresenceProvider({ children }: { children: ReactNode }) {
           : await Location.getForegroundPermissionsAsync();
         return permission.granted;
       },
-      servicesEnabled: () => Location.hasServicesEnabledAsync(),
+      servicesEnabled: async (request) => {
+        if (await Location.hasServicesEnabledAsync()) return true;
+        if (!request || Platform.OS !== 'android') return false;
+        // Shows Android's own "Turn on location" dialog instead of a dead end.
+        try { await Location.enableNetworkProviderAsync(); } catch { return false; }
+        return Location.hasServicesEnabledAsync();
+      },
       getFix: currentFix,
       openSession: async () => {
         const current = await supabase.auth.getSession();
