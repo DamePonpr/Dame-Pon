@@ -117,11 +117,10 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
       <MapLibreMap
         style={StyleSheet.absoluteFill}
         mapStyle={mapStyle}
-        attribution
-        logo
-        // Keep the MapLibre logo and (i) above bottom sheets and the tab bar, where they can be tapped.
-        logoPosition={{ bottom: ornamentBottom, left: 12 }}
-        attributionPosition={{ bottom: ornamentBottom, right: 12 }}
+        // No MapLibre logo or (i) button (owner's request). The map data license
+        // (OpenStreetMap / OpenFreeMap) still needs credit: a small text below.
+        attribution={false}
+        logo={false}
         compass={false}
         scaleBar={false}
         onDidFinishLoadingMap={() => {
@@ -192,6 +191,8 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
           </Marker>
         ) : null}
       </MapLibreMap>
+      <Text pointerEvents="none" testID="map-credit" accessibilityLabel="Datos del mapa: OpenStreetMap y OpenFreeMap"
+        style={[styles.credit, { bottom: ornamentBottom, color: colors.mutedForeground }]}>© OpenStreetMap · OpenFreeMap</Text>
       {mapError ? (
         <View style={[styles.statusOverlay, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.statusTitle, { color: colors.foreground }]}>Mapa temporalmente fuera de línea</Text>
@@ -211,6 +212,7 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
 }
 
 const styles = StyleSheet.create({
+  credit: { position: 'absolute', right: 10, fontSize: 9, opacity: .7 },
   container: {
     flex: 1,
     overflow: 'hidden',
