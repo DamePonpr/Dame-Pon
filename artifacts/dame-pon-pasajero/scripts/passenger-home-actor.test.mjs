@@ -44,7 +44,7 @@ function hook(config = {}) {
       if (name === './useAssignedDriverPresence') return { useAssignedDriverPresence: () => ({ location: null }) };
       if (name.endsWith('/rideService')) return service;
       if (name.endsWith('/roadRouting')) return { isPuertoRicoPoint: p => !!p && p.latitude > 17.8 && p.latitude < 18.6 && p.longitude < -65.1 && p.longitude > -68 };
-      if (name.endsWith('/passengerTripPlan')) return { validatePassengerTripPlan: config.validate ?? (() => ({ ready: true })) };
+      if (name.endsWith('/passengerTripPlan')) return { validatePassengerTripPlan: config.validate ?? (() => ({ ready: true })), categoryVehicleType: id => id === 'xl' ? 'suv' : 'sedan' };
       if (name.endsWith('/passengerBooking')) return {
         createPassengerRequestGate: () => ({ tryStart: () => true, finish: () => {}, reset: () => {}, getState: () => ({ uncertain: false }) }),
         hasCurrentRideAvailability: () => true, hasCurrentServerQuote: () => true,

@@ -29,7 +29,8 @@ function quote(patch = {}) {
 }
 const code = (input, expected, time = now) => assert.equal(policy.validatePassengerTripPlan(input, time).errorCode, expected);
 test('solo sedan y efectivo (fiado apagado): sin inventar categoría, asientos, recogida ni precio', () => {
-  assert.deepEqual(JSON.parse(JSON.stringify(policy.SUPPORTED_PASSENGER_CATEGORIES)), [{ id: 'sedan', name: 'Pa’Hora', vehicleType: 'sedan' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(policy.SUPPORTED_PASSENGER_CATEGORIES.map(c => [c.id, c.vehicleType, c.seats]))), [['sedan', 'sedan', 4], ['xl', 'suv', 6]]);
+  assert.equal(policy.categoryVehicleType('xl'), 'suv');
   assert.deepEqual(JSON.parse(JSON.stringify(policy.SUPPORTED_PASSENGER_PAYMENT_METHODS.map(m => m.id))), ['cash', 'credit']);
   assert.equal(policy.CREDIT_PAYMENT_ENABLED, false);
   assert.deepEqual(JSON.parse(JSON.stringify(policy.OFFERED_PASSENGER_PAYMENT_METHODS.map(m => m.id))), ['cash']);

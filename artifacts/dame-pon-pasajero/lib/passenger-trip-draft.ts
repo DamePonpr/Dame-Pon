@@ -13,10 +13,12 @@ export interface PassengerRequestSnapshot {
   quote: FareQuote | null;
   quoteValidUntil?: number | null;
   requestId: string;
+  /** "Para otra persona": who rides. */
+  rider?: { name: string; phone: string } | null;
 }
 export interface PassengerTripDraft {
   actorId: string | null;
-  stage: 'home' | 'plan' | 'review';
+  stage: 'home' | 'plan' | 'review' | 'confirm';
   origin: LocationValue | null;
   destination: LocationValue | null;
   originQuery: string;

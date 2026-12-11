@@ -75,3 +75,45 @@ export function createAddressSearch(transport = createMapTransport(fetch, 6_000)
   };
 }
 export const searchAddresses = createAddressSearch();
+
+/** Street address of a map point ("Fija el punto"). Photon first, Nominatim as backup. */
+export function reverseAddressFromPhoton(json: any, point: { latitude: number; longitude: number }): string | null {
+  const p = json?.features?.[0]?.properties;
+  if (!p) return null;
+  const street = [p.housenumber, p.street].filter(Boolean).join(' ');
+  const parts = [...new Set([street || p.name, p.city ?? p.town ?? p.district ?? p.county]
+    .filter((v): v is string => typeof v === 'string' && !!v.trim()))];
+  return parts.length ? `${parts.join(', ')}, PR` : null;
+}
+export function reverseAddressFromNominatim(json: any): string | null {
+  const a = json?.address;
+  if (!a) return null;
+  const street = [a.house_number, a.road].filter(Boolean).join(' ');
+  const parts = [...new Set([street || json.name, a.city ?? a.town ?? a.village ?? a.municipality]
+    .filter((v): v is string => typeof v === 'string' && !!v.trim()))];
+  return parts.length ? `${parts.join(', ')}, PR` : null;
+}
+export function createReverseGeocoder(transport = createMapTransport(fetch, 6_000),
+  backup: ((url: string, signal?: AbortSignal) => Promise<any>) | null = createMapTransport(fetch, 8_000)) {
+  return async (point: { latitude: number; longitude: number }, signal?: AbortSignal): Promise<AddressResult> => {
+    if (!isPuertoRicoPoint(point)) throw new RouteError('invalid_origin');
+    const fallback = `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
+    let address: string | null = null;
+    try {
+      address = reverseAddressFromPhoton(await transport(
+        `https://photon.komoot.io/reverse?lat=${point.latitude}&lon=${point.longitude}&limit=1&lang=default`, signal), point);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+    }
+    if (!address && backup) {
+      try {
+        address = reverseAddressFromNominatim(await backup(
+          `https://nominatim.openstreetmap.org/reverse?lat=${point.latitude}&lon=${point.longitude}&format=jsonv2&accept-language=es&zoom=18`, signal));
+      } catch (error) {
+        if (signal?.aborted) throw error;
+      }
+    }
+    return { latitude: point.latitude, longitude: point.longitude, address: address ?? fallback };
+  };
+}
+export const reverseGeocode = createReverseGeocoder();

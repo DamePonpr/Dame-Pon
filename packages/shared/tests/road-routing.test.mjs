@@ -209,7 +209,7 @@ test('conductor usa extremos del viaje, no ubicación privada/GPS como origen im
   assert.match(passenger,/<PassengerTripPlanner/);
   const planner=readFileSync(new URL('../../../artifacts/dame-pon-pasajero/components/PassengerTripPlanner.tsx',import.meta.url),'utf8');
   assert.match(planner,/useRoadRoute\(/);
-  assert.match(planner,/Confirmar y pedir viaje/);
+  assert.match(planner,/Confirma el inicio de viaje/);
   assert.match(planner,/home\.confirmTrip\(snapshot, recovering\)/);
   const native=readFileSync(new URL('../src/components/LiveRideMap.native.tsx',import.meta.url),'utf8');
   assert.match(native,/GeoJSONSource[\s\S]*LineString[\s\S]*route\.coordinates/);

@@ -80,7 +80,7 @@ export default function Layout() {
         name="rides"
         options={{
           title: "Rides",
-          tabBarLabel: "Viajes",
+          tabBarLabel: "Actividad",
           headerShown: false,
           tabBarIcon: ({ focused }) => (
             <TabIcon source={icons.list} focused={focused} colors={colors} />
@@ -102,7 +102,7 @@ export default function Layout() {
         name="profile"
         options={{
           title: "Profile",
-          tabBarLabel: "Perfil",
+          tabBarLabel: "Cuenta",
           headerShown: false,
           tabBarIcon: ({ focused }) => (
             <TabIcon source={icons.profile} focused={focused} colors={colors} />

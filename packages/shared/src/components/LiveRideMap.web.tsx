@@ -18,6 +18,10 @@ interface LiveRideMapProps {
   routePoints?:{origin:RoadPoint;destination:RoadPoint}|null;
   cameraBottomPadding?:number;
   onMapPress?: (point: RoadPoint) => void;
+  /** Rounded positions of free drivers near the pickup (car icons). */
+  nearbyCars?: Coordinate[];
+  /** "Fija el punto": the map centers here and reports its center after each pan. */
+  centerPicker?: { initial: Coordinate; onCenterChange: (point: RoadPoint) => void } | null;
 }
 
 export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation, onMapPress }: LiveRideMapProps) {

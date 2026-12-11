@@ -10,6 +10,7 @@ import {
   type LngLatBounds,
 } from '@maplibre/maplibre-react-native';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useColors } from '../hooks/useColors';
 import { isPuertoRicoPoint, type RoadRoute, type RoadPoint } from '../lib/roadRouting';
 
@@ -22,6 +23,10 @@ interface LiveRideMapProps {
   routePoints?:{origin:RoadPoint;destination:RoadPoint}|null;
   cameraBottomPadding?:number;
   onMapPress?: (point: RoadPoint) => void;
+  /** Rounded positions of free drivers near the pickup (car icons). */
+  nearbyCars?: Coordinate[];
+  /** "Fija el punto": the map centers here and reports its center after each pan. */
+  centerPicker?: { initial: Coordinate; onCenterChange: (point: RoadPoint) => void } | null;
 }
 
 interface Coordinate {
@@ -66,7 +71,7 @@ function calculateBearing(previous: Coordinate, current: Coordinate) {
   return (bearing + 360) % 360;
 }
 
-export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation, driverVehicleColor,route,routePoints,cameraBottomPadding=32,onMapPress }: LiveRideMapProps) {
+export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation, driverVehicleColor,route,routePoints,cameraBottomPadding=32,onMapPress,nearbyCars,centerPicker }: LiveRideMapProps) {
   const colors = useColors();
   const cameraRef = useRef<CameraRef>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -84,7 +89,14 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
     [driverLocation, passengerLocation, pickupLocation,route,routePoints?.origin.latitude,routePoints?.origin.longitude,
       routePoints?.destination.latitude,routePoints?.destination.longitude],
   );
-  const initialLocation = locations[0];
+  const initialLocation = centerPicker?.initial ?? locations[0];
+  const pickerActive = !!centerPicker;
+  useEffect(() => {
+    if (!mapReady || !centerPicker) return;
+    cameraRef.current?.easeTo({ center: toLngLat(centerPicker.initial), zoom: 17, duration: 400 });
+  // Recenter only when the starting point itself changes (e.g. "mi ubicación").
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady, centerPicker?.initial.latitude, centerPicker?.initial.longitude]);
 
   useEffect(() => {
     if (validDriverLocation && previousDriverLocation.current) {
@@ -96,7 +108,7 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
   }, [validDriverLocation]);
 
   useEffect(() => {
-    if (!mapReady || locations.length === 0) return;
+    if (!mapReady || locations.length === 0 || pickerActive) return;
     if (locations.length === 1) {
       cameraRef.current?.easeTo({
         center: toLngLat(locations[0]),
@@ -109,7 +121,7 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
       padding: { top: 32, right: 32, bottom: cameraBottomPadding, left: 32 },
       duration: 650,
     });
-  }, [locations, mapReady,cameraBottomPadding]);
+  }, [locations, mapReady,cameraBottomPadding,pickerActive]);
 
   const ornamentBottom = cameraBottomPadding > 32 ? cameraBottomPadding : 8;
   return (
@@ -128,6 +140,10 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
           setMapReady(true);
         }}
         onDidFailLoadingMap={() => setMapError(true)}
+        onRegionDidChange={centerPicker ? (event) => {
+          const [longitude, latitude] = event.nativeEvent.center;
+          centerPicker.onCenterChange({ latitude, longitude });
+        } : undefined}
         onPress={onMapPress ? (event) => {
           const [longitude, latitude] = event.nativeEvent.lngLat;
           onMapPress({ latitude, longitude });
@@ -145,13 +161,18 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
           <Layer id="road-route-line" type="line" paint={{'line-color':colors.primary,'line-width':5}}
             layout={{'line-join':'round','line-cap':'round'}}/>
         </GeoJSONSource> : null}
-        {routePoints && !validPickupLocation && isPuertoRicoPoint(routePoints.origin) ? <Marker id="route-origin" lngLat={toLngLat(routePoints.origin)}>
+        {!pickerActive && routePoints && !validPickupLocation && isPuertoRicoPoint(routePoints.origin) ? <Marker id="route-origin" lngLat={toLngLat(routePoints.origin)}>
           <View style={[styles.pickupMarker,{backgroundColor:colors.primaryForeground,borderColor:colors.primary}]}><Text style={{color:colors.primary}}>A</Text></View>
         </Marker> : null}
-        {routePoints && isPuertoRicoPoint(routePoints.destination) ? <Marker id="route-destination" lngLat={toLngLat(routePoints.destination)}>
+        {!pickerActive && routePoints && isPuertoRicoPoint(routePoints.destination) ? <Marker id="route-destination" lngLat={toLngLat(routePoints.destination)}>
           <View style={[styles.pickupMarker,{backgroundColor:colors.primary,borderColor:colors.primaryForeground}]}><Text style={{color:colors.primaryForeground}}>B</Text></View>
         </Marker> : null}
-        {validPassengerLocation ? (
+        {!pickerActive ? (nearbyCars ?? []).filter(car => isPuertoRicoPoint(car)).map((car, index) => (
+          <Marker key={`car-${index}`} id={`nearby-car-${index}`} lngLat={toLngLat(car)}>
+            <View style={styles.nearbyCar}><MaterialCommunityIcons name="car-side" size={26} color="#FFFFFF" /></View>
+          </Marker>
+        )) : null}
+        {!pickerActive && validPassengerLocation ? (
           <Marker
             id="passenger-location"
             lngLat={toLngLat(validPassengerLocation)}
@@ -161,7 +182,7 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
             </View>
           </Marker>
         ) : null}
-        {!validPassengerLocation && validPickupLocation ? (
+        {!pickerActive && !validPassengerLocation && validPickupLocation ? (
           <Marker
             id="pickup-location"
             lngLat={toLngLat(validPickupLocation)}
@@ -191,6 +212,10 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
           </Marker>
         ) : null}
       </MapLibreMap>
+      {pickerActive ? <View pointerEvents="none" style={styles.centerPinWrap}>
+        <View style={[styles.centerPinHead, { backgroundColor: colors.foreground }]}><View style={[styles.centerPinDot, { backgroundColor: colors.background }]} /></View>
+        <View style={[styles.centerPinStem, { backgroundColor: colors.foreground }]} />
+      </View> : null}
       <Text pointerEvents="none" testID="map-credit" accessibilityLabel="Datos del mapa: OpenStreetMap y OpenFreeMap"
         style={[styles.credit, { bottom: ornamentBottom, color: colors.mutedForeground }]}>© OpenStreetMap · OpenFreeMap</Text>
       {mapError ? (
@@ -213,6 +238,11 @@ export function LiveRideMap({ passengerLocation, driverLocation, pickupLocation,
 
 const styles = StyleSheet.create({
   credit: { position: 'absolute', right: 10, fontSize: 9, opacity: .7 },
+  nearbyCar: { shadowColor: '#000', shadowOpacity: .5, shadowRadius: 3, elevation: 3 },
+  centerPinWrap: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', paddingBottom: 58 },
+  centerPinHead: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  centerPinDot: { width: 8, height: 8, borderRadius: 2 },
+  centerPinStem: { width: 3, height: 26 },
   container: {
     flex: 1,
     overflow: 'hidden',

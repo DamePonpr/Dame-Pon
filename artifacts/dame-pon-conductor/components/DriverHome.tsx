@@ -21,6 +21,7 @@ import { RoadRouteCard } from '@workspace/dame-pon-shared/components/RoadRouteCa
 import { TripFareSummary, paymentLine } from '@workspace/dame-pon-shared/components/TripFareSummary';
 import { FareEstimateCard, TripFareEstimate } from '@workspace/dame-pon-shared/components/FareEstimateCard';
 import { WaitTimer } from '@workspace/dame-pon-shared/components/WaitTimer';
+import { getTripParty, type TripParty } from '@workspace/dame-pon-shared/lib/rideService';
 import { NavigationButtons } from './NavigationButtons';
 import { NoShowButton } from './NoShowButton';
 
@@ -56,6 +57,14 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
   const insets = useSafeAreaInsets();
   const viewport=useWindowDimensions();
   const home = useDriverHome(userId, onSessionExpired);
+  const [party, setParty] = useState<TripParty | null>(null);
+  useEffect(() => {
+    const id = home.activeTrip?.id;
+    if (!id) { setParty(null); return; }
+    let alive = true;
+    void getTripParty(id).then(result => { if (alive) setParty(result.data); });
+    return () => { alive = false; };
+  }, [home.activeTrip?.id, home.activeTrip?.status]);
   const documents = useDriverDocuments(userId);
   const points=tripRoutePoints(home.activeTrip);
   const road=useRoadRoute(`${userId}:${home.activeTrip?.id??'no-trip'}`,points?.origin??null,points?.destination??null);
@@ -207,7 +216,11 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
         {home.activeTrip ? (
           <View style={[styles.activeTrip, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[styles.tripLabel, { color: colors.mutedForeground }]}>VIAJE ACTIVO</Text>
-            <Text style={[styles.passengerName, { color: colors.foreground }]}>{home.participantDetails?.passenger_name ?? 'Pasajero'}</Text>
+            <Text style={[styles.passengerName, { color: colors.foreground }]}>{party?.rider_name ?? home.participantDetails?.passenger_name ?? 'Pasajero'}</Text>
+            {party?.rider_name ? <Text style={[styles.routeText, { color: colors.mutedForeground }]}>Lo pidió {party.passenger_name ?? 'el pasajero'} para otra persona.</Text> : null}
+            {home.activeTrip.requested_vehicle_type === 'suv' ? <Text style={[styles.routeText, { color: colors.primary, fontFamily: 'Jakarta-Bold' }]}>Pa’Hora XL · hasta 6 pasajeros</Text> : null}
+            {(party?.rider_phone ?? party?.passenger_phone) ? <AppButton testID="driver-call-passenger" label={`Llamar a ${party?.rider_name ? 'quien viaja' : 'pasajero'}`} variant="secondary"
+              onPress={() => void Linking.openURL(`tel:${(party?.rider_phone ?? party?.passenger_phone ?? '').replace(/[^0-9+]/g, '')}`)} /> : null}
             <Text style={[styles.routeText, { color: colors.mutedForeground }]} numberOfLines={2}>
               {home.activeTrip.pickup_address || home.activeTrip.municipio_origen || 'Origen'} → {home.activeTrip.dropoff_address || home.activeTrip.municipio_destino || 'Destino'}
             </Text>
@@ -262,6 +275,8 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
                   <Text style={[styles.cardTitle, { color: colors.foreground }]}>{trip.municipio_origen ?? 'Puerto Rico'}</Text>
                   <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>{trip.pickup_address} → {trip.dropoff_address}</Text>
                   <TripFareEstimate trip={trip} scope={userId} audience="driver" compact />
+                  {trip.requested_vehicle_type === 'suv' ? <Text style={[styles.cardCaption, { color: colors.primary, fontFamily: 'Jakarta-Bold' }]}>Pa’Hora XL · necesitas carro de 6 asientos</Text> : null}
+                  {trip.rider_name ? <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>Recoges a: {trip.rider_name}</Text> : null}
                   <Text style={[styles.cardCaption, { color: trip.payment_method === 'credit' ? colors.primary : colors.mutedForeground, fontFamily: 'Jakarta-SemiBold' }]}>
                     {trip.payment_method === 'credit' ? 'Pago: Fiado (Pa’Hora te paga)' : 'Pago: Efectivo'}
                   </Text>

@@ -1,3 +1,4 @@
+import { categoryVehicleType } from '@workspace/dame-pon-shared/lib/passengerTripPlan';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Location from 'expo-location';
 import { useAssignedDriverPresence } from './useAssignedDriverPresence';
@@ -16,7 +17,6 @@ import type { PassengerRequestSnapshot } from '../lib/passenger-trip-draft';
 import {
   cancelTrip,
   wasRequestExpired,
-  getAvailableRideCategories,
   getPassengerActiveTrip,
   getTripHistory,
   isLikelySessionError,
@@ -335,26 +335,14 @@ export function usePassengerHome(userId: string | undefined, onSessionExpired: (
     mutation.current = lock; ++dataVersion.current;
     setActionLoading(true); setError('');
     try {
-      let legacyDispatch = false;
-      if (!recovering) {
-        const availability = await getAvailableRideCategories(snapshot.origin, snapshot.destination);
-        legacyDispatch = availability.data?.mode === 'legacy';
-        if (!currentActor(token)) return;
-        const checkedAt = availability.data?.checkedAt ? Date.parse(availability.data.checkedAt) : NaN;
-        const categoryAvailable = availability.data?.categories.some(item =>
-          item.vehicleType === snapshot.categoryId && item.availableVehicleCount > 0) ?? false;
-        if (availability.error || availability.data?.status !== 'available' || !categoryAvailable
-          || !Number.isFinite(checkedAt) || checkedAt > Date.now() || Date.now() - checkedAt >= 30_000) {
-          const message = availability.error || 'No hay disponibilidad vigente para la categoría seleccionada.';
-          setError(message);
-          return { data: null, error: message };
-        }
-      }
+      // Like Uber: the request goes out even with no driver nearby; it searches
+      // for up to 5 minutes and then cancels itself without charge.
       const result = await requestTrip(userId, snapshot.destination.address,
         snapshot.origin, snapshot.destination, snapshot.quote, {
           requestId: snapshot.requestId,
-          // Classic request when category dispatch is not installed.
-          vehicleType: snapshot.categoryId === 'sedan' && !legacyDispatch ? 'sedan' : undefined,
+          requestedVehicleType: categoryVehicleType(snapshot.categoryId),
+          riderName: snapshot.rider?.name ?? null,
+          riderPhone: snapshot.rider?.phone ?? null,
           idempotencyKey: snapshot.requestId,
           route: snapshot.route ? { distanceMeters: snapshot.route.distanceMeters, durationSeconds: snapshot.route.durationSeconds } : null,
           paymentMethod: snapshot.paymentMethod === 'credit' ? 'credit' : 'cash',

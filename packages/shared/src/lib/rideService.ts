@@ -107,6 +107,10 @@ export interface Trip {
   pending_fees_cents?: number | null;
   /** How the passenger pays: cash to the driver, or "fiado" (Pa'Hora credit). */
   payment_method?: 'cash' | 'credit' | null;
+  /** Someone else rides ("Para otra persona"). */
+  rider_name?: string | null;
+  rider_phone?: string | null;
+  scheduled_ride_id?: string | null;
   cancelled_at?: string | null;
   cancelled_by?: string | null;
   cancel_reason?: string | null;
@@ -225,8 +229,8 @@ type RideAction =
 
 const DRIVER_COLUMNS = 'id,status,is_online,current_lat,current_lng,updated_at,municipio_base,municipio_activo,municipios_activos';
 const VEHICLE_COLUMNS = 'id,driver_id,make,model,year,color,plate';
-const TRIP_COLUMNS = 'id,status,passenger_id,driver_id,pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,fare_estimate,fare_final,distance_km,requested_at,accepted_at,started_at,completed_at,municipio,allow_cross_municipio,municipio_origen,municipio_destino,arrived_at,wait_seconds,wait_fee_cents,cancellation_fee_cents,cancellation_fee_reason,pending_fees_cents,payment_method,cancelled_at,cancelled_by,cancel_reason,payment_status';
-const PASSENGER_TRIP_COLUMNS = `${TRIP_COLUMNS},passenger_pin`;
+const TRIP_COLUMNS = 'id,status,passenger_id,driver_id,pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,fare_estimate,fare_final,distance_km,requested_at,accepted_at,started_at,completed_at,municipio,allow_cross_municipio,municipio_origen,municipio_destino,arrived_at,wait_seconds,wait_fee_cents,cancellation_fee_cents,cancellation_fee_reason,pending_fees_cents,payment_method,cancelled_at,cancelled_by,cancel_reason,payment_status,rider_name,rider_phone,scheduled_ride_id';
+const PASSENGER_TRIP_COLUMNS = `${TRIP_COLUMNS},passenger_pin,requested_vehicle_type`;
 const OPEN_TRIP_COLUMNS = `${TRIP_COLUMNS},requested_vehicle_type`;
 
 // Realtime delivers changes immediately; polling is only a safety net.
@@ -748,6 +752,10 @@ export interface PassengerRequestOptions {
   route?: { distanceMeters: number; durationSeconds: number } | null;
   /** 'credit' = fiar el viaje; the server checks the passenger's approved limit. */
   paymentMethod?: 'cash' | 'credit';
+  /** Pa'Hora (sedan) or Pa'Hora XL (suv); the server locks the fare with that rule. */
+  requestedVehicleType?: 'sedan' | 'suv';
+  riderName?: string | null;
+  riderPhone?: string | null;
 }
 const CREDIT_ERRORS: Record<string, string> = {
   credit_not_approved: 'Tu cuenta no tiene crédito aprobado para fiar viajes. Escoge Efectivo.',
@@ -870,7 +878,9 @@ export async function requestTrip(
         ? { route_distance_m: Math.round(options.route.distanceMeters), route_duration_s: Math.round(options.route.durationSeconds) }
         : {};
       const row = { ...(options?.requestId ? { id: options.requestId } : {}), ...expected, passenger_pin: generatePassengerPin(),
-        ...(options?.paymentMethod === 'credit' ? { payment_method: 'credit' } : {}) };
+        ...(options?.paymentMethod === 'credit' ? { payment_method: 'credit' } : {}),
+        ...(options?.requestedVehicleType === 'suv' ? { requested_vehicle_type: 'suv' } : {}),
+        ...(options?.riderName?.trim() ? { rider_name: options.riderName.trim(), rider_phone: options.riderPhone?.trim() || null } : {}) };
       let result = await supabase.from('trips').insert({ ...row, ...routeFields }).select(TRIP_COLUMNS).single();
       // Fixed-fare columns not deployed yet (PGRST204): nothing was written; send the classic row.
       if (result.error?.code === 'PGRST204' && Object.keys(routeFields).length && options?.paymentMethod !== 'credit') {
@@ -954,6 +964,87 @@ export async function getDriverActiveTrip(driverId: string): Promise<ServiceResu
     return { data: activeResult.data as Trip, error: null };
   }
   return { data: null, error: null };
+}
+
+export interface TripParty {
+  driver_name: string | null; driver_avatar_url: string | null; driver_rating: number | null; driver_trips: number | null;
+  driver_phone: string | null; vehicle_make: string | null; vehicle_model: string | null; vehicle_year: number | null;
+  vehicle_color: string | null; vehicle_plate: string | null; vehicle_seats: number | null;
+  passenger_name: string | null; passenger_rating: number | null; passenger_phone: string | null;
+  rider_name: string | null; rider_phone: string | null;
+}
+/** The other party of a trip: driver card for the passenger, passenger card for the driver. */
+export async function getTripParty(tripId: string): Promise<ServiceResult<TripParty>> {
+  const result = await supabase.rpc('get_trip_party', { p_trip_id: tripId }).maybeSingle();
+  if (result.error) return isMissingRpcError(result.error) ? { data: null, error: null } : serviceError('load-participant-details', result.error);
+  const row = result.data as TripParty | null;
+  return { data: row ? { ...row, driver_rating: row.driver_rating == null ? null : Number(row.driver_rating),
+    passenger_rating: row.passenger_rating == null ? null : Number(row.passenger_rating), driver_trips: row.driver_trips == null ? null : Number(row.driver_trips) } : null, error: null };
+}
+
+export interface NearbyCar { latitude: number; longitude: number; minutesAway: number }
+/** Free drivers near a point (rounded positions, no identities). */
+export async function getNearbyDrivers(point: { latitude: number; longitude: number }): Promise<NearbyCar[]> {
+  const result = await supabase.rpc('nearby_drivers', { p_lat: point.latitude, p_lng: point.longitude });
+  if (result.error || !Array.isArray(result.data)) return [];
+  return result.data.flatMap((row: any) => Number.isFinite(Number(row.latitude)) && Number.isFinite(Number(row.longitude))
+    ? [{ latitude: Number(row.latitude), longitude: Number(row.longitude), minutesAway: Math.max(1, Number(row.minutes_away) || 1) }] : []);
+}
+
+export interface ScheduledRide {
+  id: string; status: 'scheduled' | 'dispatched' | 'cancelled' | 'failed'; scheduled_for: string;
+  pickup_address: string; dropoff_address: string; fare_estimate: number | null; requested_vehicle_type: string;
+  rider_name: string | null; failure_reason: string | null; trip_id: string | null;
+}
+const SCHEDULE_ERRORS: Record<string, string> = {
+  schedule_window: 'Reserva con al menos 20 minutos y hasta 30 días de anticipación.',
+  too_many_reservations: 'Tienes 5 reservas activas. Cancela una para reservar otra.',
+  outside_puerto_rico: 'La recogida y el destino tienen que estar en Puerto Rico.',
+  invalid_rider_phone: 'Revisa el teléfono de la persona que va a viajar.',
+  invalid_rider: 'Escribe el nombre de la persona que va a viajar.',
+  reservation_not_cancellable: 'Esa reserva ya no se puede cancelar.',
+};
+const scheduleError = (message?: string | null) => Object.entries(SCHEDULE_ERRORS).find(([code]) => (message ?? '').includes(code))?.[1]
+  ?? 'No pudimos guardar la reserva. Revisa tu conexión e inténtalo otra vez.';
+export async function scheduleRide(input: {
+  pickup: { latitude: number; longitude: number; address: string }; destination: { latitude: number; longitude: number; address: string };
+  route: { distanceMeters: number; durationSeconds: number }; scheduledFor: Date; vehicleType: 'sedan' | 'suv';
+  riderName?: string | null; riderPhone?: string | null;
+}): Promise<ServiceResult<ScheduledRide>> {
+  const result = await supabase.rpc('schedule_ride', {
+    p_pickup_address: input.pickup.address, p_pickup_lat: input.pickup.latitude, p_pickup_lng: input.pickup.longitude,
+    p_dropoff_address: input.destination.address, p_dropoff_lat: input.destination.latitude, p_dropoff_lng: input.destination.longitude,
+    p_route_distance_m: Math.round(input.route.distanceMeters), p_route_duration_s: Math.round(input.route.durationSeconds),
+    p_scheduled_for: input.scheduledFor.toISOString(), p_vehicle_type: input.vehicleType,
+    p_rider_name: input.riderName?.trim() || null, p_rider_phone: input.riderPhone?.trim() || null,
+  }).maybeSingle();
+  if (result.error) return { data: null, error: scheduleError(result.error.message) };
+  return { data: result.data as ScheduledRide, error: null };
+}
+export async function getMyScheduledRides(): Promise<ScheduledRide[]> {
+  const result = await supabase.from('scheduled_rides')
+    .select('id,status,scheduled_for,pickup_address,dropoff_address,fare_estimate,requested_vehicle_type,rider_name,failure_reason,trip_id')
+    .in('status', ['scheduled']).order('scheduled_for', { ascending: true }).limit(10);
+  return result.error || !Array.isArray(result.data) ? [] : result.data as ScheduledRide[];
+}
+export async function cancelScheduledRide(id: string): Promise<{ error: string | null }> {
+  const result = await supabase.rpc('cancel_scheduled_ride', { p_id: id });
+  return { error: result.error ? scheduleError(result.error.message) : null };
+}
+
+export interface SavedPlace { id: string; kind: 'home' | 'work' | 'favorite'; label: string; address: string; latitude: number; longitude: number }
+export async function getSavedPlaces(): Promise<SavedPlace[]> {
+  const result = await supabase.from('saved_places').select('id,kind,label,address,latitude,longitude').order('created_at');
+  return result.error || !Array.isArray(result.data) ? [] : result.data as SavedPlace[];
+}
+export async function savePlace(userId: string, place: Omit<SavedPlace, 'id'>): Promise<{ error: string | null }> {
+  if (place.kind !== 'favorite') await supabase.from('saved_places').delete().eq('user_id', userId).eq('kind', place.kind);
+  const result = await supabase.from('saved_places').insert({ user_id: userId, ...place });
+  return { error: result.error ? 'No pudimos guardar esta ubicación.' : null };
+}
+export async function deleteSavedPlace(id: string): Promise<{ error: string | null }> {
+  const result = await supabase.from('saved_places').delete().eq('id', id);
+  return { error: result.error ? 'No pudimos borrar esta ubicación.' : null };
 }
 
 /** Did this passenger request end because no driver took it in time? */

@@ -2,7 +2,12 @@
 import { isPuertoRicoPoint, routeMatches, type RoadRoute } from './roadRouting';
 import { quoteMatches, type FareQuote, type QuotePoint } from './quotePolicy';
 
-export const SUPPORTED_PASSENGER_CATEGORIES = [{ id: 'sedan', name: 'Pa’Hora', vehicleType: 'sedan' }] as const;
+export const SUPPORTED_PASSENGER_CATEGORIES = [
+  { id: 'sedan', name: 'Pa’Hora', vehicleType: 'sedan', seats: 4, detail: 'Viajes cómodos para hasta 4' },
+  { id: 'xl', name: 'Pa’Hora XL', vehicleType: 'suv', seats: 6, detail: 'Más asientos: grupos de hasta 6 con equipaje' },
+] as const;
+export type PassengerCategoryId = typeof SUPPORTED_PASSENGER_CATEGORIES[number]['id'];
+export const categoryVehicleType = (id: string): 'sedan' | 'suv' => id === 'xl' ? 'suv' : 'sedan';
 export const SUPPORTED_PASSENGER_PAYMENT_METHODS = [
   { id: 'cash', name: 'Efectivo', detail: 'Le pagas al conductor al llegar.' },
   { id: 'credit', name: 'Fiar el viaje', detail: 'Pa’Hora te fía el viaje y le paga al conductor. Lo saldas después.' },

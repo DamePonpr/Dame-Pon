@@ -6,11 +6,11 @@ import { useColors } from '@workspace/dame-pon-shared/hooks/useColors';
 
 export interface PassengerRideSheetProps {
   children: ReactNode; footer: ReactNode; expanded: boolean;
-  onExpandedChange: (expanded: boolean) => void; bottomInset: number;
+  onExpandedChange: (expanded: boolean) => void; bottomInset: number; title?: string;
 }
 
 // Reuses the native sheet already installed in this application.
-export function PassengerRideSheet({ children, footer, expanded, onExpandedChange, bottomInset }: PassengerRideSheetProps) {
+export function PassengerRideSheet({ children, footer, expanded, onExpandedChange, bottomInset, title = 'Elige un viaje' }: PassengerRideSheetProps) {
   const colors = useColors(), insets = useSafeAreaInsets();
   const sheet = useRef<BottomSheet>(null);
   const [footerHeight, setFooterHeight] = useState(110);
@@ -18,20 +18,15 @@ export function PassengerRideSheet({ children, footer, expanded, onExpandedChang
   const handle = useCallback(() => <View style={styles.handle}>
     <View style={[styles.grip, { backgroundColor: colors.mutedForeground }]} />
     <View style={styles.headingRow}>
-      <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>Elige un viaje</Text>
-      <Pressable testID="ride-sheet-expand" accessibilityRole="button" accessibilityLabel={expanded ? 'Reducir opciones' : 'Expandir opciones'}
-        accessibilityState={{ expanded }} onPress={() => onExpandedChange(!expanded)} hitSlop={8}
-        style={[styles.expandButton, { backgroundColor: colors.secondary }]}>
-        <Text style={[styles.expandText, { color: colors.primary }]}>{expanded ? 'Reducir opciones' : 'Expandir opciones'}</Text>
-      </Pressable>
+      <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground, textAlign: 'center' }]}>{title}</Text>
     </View>
-  </View>, [colors, expanded, onExpandedChange]);
+  </View>, [colors, title]);
   const renderFooter = useCallback((props: BottomSheetFooterProps) => <BottomSheetFooter {...props} bottomInset={0}>
     <View testID="ride-confirmation-footer" onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}
       style={[styles.footer, { backgroundColor: colors.background, borderTopColor: colors.border }]}>{footer}</View>
   </BottomSheetFooter>, [colors.background, colors.border, footer]);
   return <View pointerEvents="box-none" testID="ride-options-sheet" style={StyleSheet.absoluteFill}>
-    <BottomSheet ref={sheet} index={expanded ? 1 : 0} snapPoints={['42%', '78%']}
+    <BottomSheet ref={sheet} index={expanded ? 1 : 0} snapPoints={['50%', '85%']}
       topInset={insets.top + 12} bottomInset={Math.max(0, bottomInset)} enablePanDownToClose={false}
       enableDynamicSizing={false} keyboardBehavior="extend" keyboardBlurBehavior="restore" android_keyboardInputMode="adjustResize"
       handleComponent={handle} footerComponent={renderFooter} onChange={index => onExpandedChange(index > 0)}

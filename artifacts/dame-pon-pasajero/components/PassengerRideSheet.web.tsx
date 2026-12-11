@@ -5,10 +5,10 @@ import { useColors } from '@workspace/dame-pon-shared/hooks/useColors';
 
 export interface PassengerRideSheetProps {
   children: ReactNode; footer: ReactNode; expanded: boolean;
-  onExpandedChange: (expanded: boolean) => void; bottomInset: number;
+  onExpandedChange: (expanded: boolean) => void; bottomInset: number; title?: string;
 }
 
-export function PassengerRideSheet({ children, footer, expanded, onExpandedChange, bottomInset }: PassengerRideSheetProps) {
+export function PassengerRideSheet({ children, footer, expanded, onExpandedChange, bottomInset, title = 'Elige un viaje' }: PassengerRideSheetProps) {
   const colors = useColors(), insets = useSafeAreaInsets(), { height } = useWindowDimensions();
   const available = Math.max(200, height - bottomInset - insets.top - 16);
   const pan = useMemo(() => PanResponder.create({
@@ -21,11 +21,7 @@ export function PassengerRideSheet({ children, footer, expanded, onExpandedChang
     <View {...pan.panHandlers} style={styles.handle}>
       <View style={[styles.grip, { backgroundColor: colors.mutedForeground }]} />
       <View style={styles.headingRow}>
-        <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>Elige un viaje</Text>
-        <Pressable testID="ride-sheet-expand" accessibilityRole="button" accessibilityLabel={expanded ? 'Reducir opciones' : 'Expandir opciones'}
-          accessibilityState={{ expanded }} onPress={() => onExpandedChange(!expanded)} style={[styles.expandButton, { backgroundColor: colors.secondary }]}>
-          <Text style={[styles.expandText, { color: colors.primary }]}>{expanded ? 'Reducir opciones' : 'Expandir opciones'}</Text>
-        </Pressable>
+        <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground, textAlign: 'center' }]}>{title}</Text>
       </View>
     </View>
     <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={styles.content}>{children}</ScrollView>

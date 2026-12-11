@@ -27,7 +27,7 @@ export function createHarness(modulePath,mocks={},options={}) {
   vm.runInNewContext(code,{exports,Date:FakeDate,Math,JSON,Error,TypeError,AbortController,performance:{now:()=>now},
     setTimeout:(fn,delay)=>addTimer(fn,delay,0),clearTimeout:id=>timers.delete(id),
     setInterval:(fn,delay)=>addTimer(fn,delay,delay),clearInterval:id=>timers.delete(id),
-    require:name=>{if(name in mocks)return mocks[name];if(name==='react')return react;if(name==='react-native')return native;throw Error('Unexpected dependency '+name);}});
+    require:name=>{if(name in mocks)return mocks[name];if(name==='react')return react;if(name==='react-native')return native;if(name==='@expo/vector-icons')return {MaterialCommunityIcons:()=>null,Feather:()=>null};throw Error('Unexpected dependency '+name);}});
   const fn=options.exportName?exports[options.exportName]:exports.default;
   assert.equal(typeof fn,'function');
   const render=(props=currentProps)=>{currentProps=props;cursor=0;dirty=false;currentResult=options.args?fn(...props):fn(props);return currentResult;};

@@ -8,9 +8,9 @@ export type RoleTab = 'home' | 'rides' | 'chat' | 'profile';
 
 const tabs: Array<{ key: RoleTab; label: string; icon: keyof typeof Feather.glyphMap }> = [
   { key: 'home', label: 'Inicio', icon: 'map' },
-  { key: 'rides', label: 'Viajes', icon: 'clock' },
+  { key: 'rides', label: 'Actividad', icon: 'clock' },
   { key: 'chat', label: 'Chat', icon: 'message-circle' },
-  { key: 'profile', label: 'Perfil', icon: 'user' },
+  { key: 'profile', label: 'Cuenta', icon: 'user' },
 ];
 
 export function RoleTabs({ activeTab, onChange }: { activeTab: RoleTab; onChange: (tab: RoleTab) => void }) {
