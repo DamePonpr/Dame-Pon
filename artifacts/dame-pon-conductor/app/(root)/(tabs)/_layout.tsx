@@ -1,114 +1,56 @@
+// Wayride tab bar: Viaje · Actividad · Cuenta, pill behind the active icon.
+// Chat stays reachable from the trip card (hidden tab, same route).
+import { Feather } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
-import { Image, ImageSourcePropType, Platform, View } from "react-native";
+import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { icons } from "@workspace/dame-pon-shared/constants";
-import { useColors } from "@workspace/dame-pon-shared/hooks/useColors";
+import { useWayrideTheme } from "@workspace/dame-pon-shared/components/WayrideKit";
 
-const TabIcon = ({
-  source,
-  focused,
-  colors,
-}: {
-  source: ImageSourcePropType;
-  focused: boolean;
-  colors: ReturnType<typeof useColors>;
-}) => (
-  <View
-    style={{
-      width: 34,
-      height: 34,
-      borderRadius: 17,
-      alignItems: "center",
-      justifyContent: "center",
-       backgroundColor: focused ? colors.secondary : "transparent",
-    }}
-  >
-    <Image source={source} tintColor={focused ? colors.star : colors.mutedForeground} resizeMode="contain" style={{ width: 21, height: 21 }} />
-  </View>
-);
+function TabIcon({ name, focused }: { name: keyof typeof Feather.glyphMap; focused: boolean }) {
+  const t = useWayrideTheme();
+  return (
+    <View style={{ width: 64, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center",
+      backgroundColor: focused ? t.signalSoft : "transparent" }}>
+      <Feather name={name} size={20} color={t.foreground} />
+    </View>
+  );
+}
 
 export default function Layout() {
   const insets = useSafeAreaInsets();
-  const colors = useColors();
-  const webTabBar = Platform.OS === "web";
-  const bottomInset = webTabBar ? 0 : insets.bottom;
+  const t = useWayrideTheme();
+  const web = Platform.OS === "web";
+  const bottomInset = web ? 0 : insets.bottom;
   return (
     <Tabs
       initialRouteName="home"
       screenOptions={{
-        tabBarActiveTintColor: colors.star,
-        tabBarInactiveTintColor: colors.mutedForeground,
+        tabBarActiveTintColor: t.foreground,
+        tabBarInactiveTintColor: t.mutedForeground,
         tabBarShowLabel: true,
-        tabBarLabelStyle: {
-          fontFamily: "Jakarta-SemiBold",
-          fontSize: 11,
-           lineHeight: 14,
-           marginTop: 0,
-           marginBottom: 0,
-        },
+        tabBarLabelStyle: { fontFamily: "Jakarta-SemiBold", fontSize: 12, lineHeight: 15, marginTop: 2 },
         tabBarStyle: {
-          backgroundColor: colors.background,
+          backgroundColor: t.isDark ? t.card : "#EDF1F5",
           borderTopWidth: 0,
-          borderRadius: 24,
-           paddingTop: 6,
-           paddingBottom: bottomInset,
-          marginHorizontal: 14,
-           marginBottom: 0,
-           height: webTabBar ? 84 : 58 + bottomInset,
-          overflow: "hidden",
+          paddingTop: 8,
+          paddingBottom: bottomInset,
+          height: (web ? 70 : 64) + bottomInset,
           position: "absolute",
+          elevation: 0,
         },
         tabBarItemStyle: { paddingVertical: 0 },
-        headerStyle: { backgroundColor: colors.background },
-        headerTintColor: colors.foreground,
+        headerShown: false,
         tabBarHideOnKeyboard: true,
       }}
     >
-      <Tabs.Screen
-        name="home"
-        options={{
-          title: "Home",
-          tabBarLabel: "Inicio",
-          headerShown: false,
-          tabBarIcon: ({ focused }) => (
-            <TabIcon source={icons.home} focused={focused} colors={colors} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="rides"
-        options={{
-          title: "Rides",
-          tabBarLabel: "Ganancias",
-          headerShown: false,
-          tabBarIcon: ({ focused }) => (
-            <TabIcon source={icons.list} focused={focused} colors={colors} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="chat"
-        options={{
-          title: "Chat",
-          tabBarLabel: "Chat",
-          headerShown: false,
-          tabBarIcon: ({ focused }) => (
-            <TabIcon source={icons.chat} focused={focused} colors={colors} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: "Profile",
-          tabBarLabel: "Perfil",
-          headerShown: false,
-          tabBarIcon: ({ focused }) => (
-            <TabIcon source={icons.profile} focused={focused} colors={colors} />
-          ),
-        }}
-      />
+      <Tabs.Screen name="home" options={{ title: "Conducir", tabBarLabel: "Conducir",
+        tabBarIcon: ({ focused }) => <TabIcon name="navigation" focused={focused} /> }} />
+      <Tabs.Screen name="rides" options={{ title: "Actividad", tabBarLabel: "Actividad",
+        tabBarIcon: ({ focused }) => <TabIcon name="file-text" focused={focused} /> }} />
+      <Tabs.Screen name="chat" options={{ title: "Chat", href: null }} />
+      <Tabs.Screen name="profile" options={{ title: "Cuenta", tabBarLabel: "Cuenta",
+        tabBarIcon: ({ focused }) => <TabIcon name="user" focused={focused} /> }} />
     </Tabs>
   );
 }

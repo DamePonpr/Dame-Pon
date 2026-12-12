@@ -24,10 +24,10 @@ import { WaitTimer } from '@workspace/dame-pon-shared/components/WaitTimer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 
-import { getTripParty, type TripParty } from '@workspace/dame-pon-shared/lib/rideService';
+import { getTripParty, saveDriverZone, type TripParty } from '@workspace/dame-pon-shared/lib/rideService';
 import { NavigationButtons } from './NavigationButtons';
 import { NoShowButton } from './NoShowButton';
-import { DriverUberHome } from './DriverUberHome';
+import { DriverDashboard } from './DriverDashboard';
 import { classifyTrips, DEFAULT_ZONE, isInsideZone, needsZoneDecision, parseZone, ZONE_KEY, type DriverZone } from '../lib/driverZone';
 import { reverseGeocode } from '@workspace/dame-pon-shared/lib/addressSearch';
 
@@ -81,7 +81,15 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
   const [zone, setZone] = useState<DriverZone>(DEFAULT_ZONE);
   const [zoneDecision, setZoneDecision] = useState(false);
   useEffect(() => { void AsyncStorage.getItem(ZONE_KEY).then(raw => setZone(parseZone(raw))); }, [userId]);
-  const saveZone = useCallback((next: DriverZone) => { setZone(next); void AsyncStorage.setItem(ZONE_KEY, JSON.stringify(next)); }, []);
+  // The zone lives on the server too: dispatch only offers trips that match it.
+  const syncZone = useCallback((next: DriverZone) => {
+    void saveDriverZone({ mode: next.mode, km: next.mode === 'isla' ? 25 : next.km[next.mode], anchor: next.anchor,
+      outOfZoneAlerts: next.outOfZoneAlerts, returning: next.returning });
+  }, []);
+  const saveZone = useCallback((next: DriverZone) => {
+    setZone(next); void AsyncStorage.setItem(ZONE_KEY, JSON.stringify(next)); syncZone(next);
+  }, [syncZone]);
+  useEffect(() => { if (home.isOnline) syncZone(zone); }, [home.isOnline]); // eslint-disable-line react-hooks/exhaustive-deps
   const anchorHere = useCallback(async (base: DriverZone, extra: Partial<DriverZone> = {}) => {
     const here = home.driverLocation;
     if (!here) return;
@@ -110,7 +118,8 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
     if (choice === 'return') saveZone({ ...zone, returning: true });
     else void anchorHere(zone, { returning: false });
   };
-  const visibleTrips = classifyTrips(home.trips, zone, home.driverLocation);
+  // The server already chose who gets each offer; here we only tag it (in zone / outside / heading home).
+  const visibleTrips = classifyTrips(home.trips, { ...zone, outOfZoneAlerts: true }, home.driverLocation);
 
   if (home.completion) {
     return <TripCompletionScreen trip={home.completion} isDriver onContinue={home.clearCompletion} />;
@@ -176,13 +185,14 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
       </Modal>
   </>);
 
-  // Approved driver with a vehicle: the Uber Driver–style screen.
+  // Approved driver with a vehicle: the Wayride driver screen.
   if (documents.isFullyApproved && home.setup?.vehicle && !home.decision) {
+    const car = home.setup.vehicle;
     return <>
-      <DriverUberHome home={home} party={party} visibleTrips={visibleTrips} zone={zone} onZone={saveZone}
+      <DriverDashboard home={home} party={party} offers={visibleTrips} zone={zone} onZone={saveZone}
         onAnchorHere={() => void anchorHere(zone, { returning: false })} zoneDecision={zoneDecision} onZoneDecision={decideZone}
-        onStartTrip={() => setPinPromptVisible(true)} onSignOut={onSignOut}
-        firstName={profile.full_name?.split(' ')[0] ?? 'Conductor'} setupWarnings={null} />
+        onStartTrip={() => setPinPromptVisible(true)} firstName={profile.full_name?.split(' ')[0] ?? 'Conductor'}
+        vehicleLabel={[car.color, car.make, car.model].filter(Boolean).join(' ') || null} plate={car.plate || null} />
       {modals}
     </>;
   }

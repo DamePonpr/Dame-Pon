@@ -1,17 +1,15 @@
-import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Image, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppButton } from '@workspace/dame-pon-shared/components/AppButton';
 import { LiveRideMap } from '@workspace/dame-pon-shared/components/LiveRideMap';
 import { TripCompletionScreen } from '@workspace/dame-pon-shared/components/TripCompletionScreen';
 import { TripFareSummary } from '@workspace/dame-pon-shared/components/TripFareSummary';
-import { TripFareEstimate } from '@workspace/dame-pon-shared/components/FareEstimateCard';
 import { WaitTimer } from '@workspace/dame-pon-shared/components/WaitTimer';
 import { formatUsd } from '@workspace/dame-pon-shared/lib/fareEstimate';
 import { passengerCancelFeeCents } from '@workspace/dame-pon-shared/lib/waitFee';
-import { useColors } from '@workspace/dame-pon-shared/hooks/useColors';
+import { BrandHeader, StatRow, StatusPill, StopConnector, WButton, WCard, useWayrideTheme } from '@workspace/dame-pon-shared/components/WayrideKit';
 import { useRoadRoute } from '@workspace/dame-pon-shared/hooks/useRoadRoute';
 import { tripRoutePoints } from '@workspace/dame-pon-shared/lib/roadRouting';
 import { getTripParty, type TripParty } from '@workspace/dame-pon-shared/lib/rideService';
@@ -25,7 +23,6 @@ const kmBetween = (a: { latitude: number; longitude: number }, b: { latitude: nu
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 };
 const clock = (date: Date) => date.toLocaleTimeString('es-PR', { hour: 'numeric', minute: '2-digit' });
-const firstLine = (address?: string | null) => (address ?? '').split(',')[0]?.trim() || address || '';
 
 export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: {
   profile: Profile;
@@ -33,7 +30,7 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
   onSignOut: () => void;
   onSessionExpired: () => void;
 }) {
-  const colors = useColors();
+  const t = useWayrideTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const home = usePassengerHome(userId, onSessionExpired);
@@ -67,17 +64,21 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
     ? Math.max(1, road.route && driverLeg ? Math.round(road.route.durationSeconds / 60) : Math.ceil(kmBetween(home.driverLocation, pickup) / 0.5))
     : null;
   const arrival = status === 'in_progress' && road.route ? new Date(Date.now() + road.route.durationSeconds * 1000) : null;
-  const headline = searching ? 'Buscando tu conductor…'
-    : status === 'accepted' ? (minutesToPickup ? `Tu conductor llega en ${minutesToPickup} min` : 'Tu conductor va en camino')
-    : status === 'arrived' ? 'Tu conductor llegó'
-    : status === 'in_progress' ? (arrival ? `Llegas a las ${clock(arrival)}` : 'En camino a tu destino')
-    : 'Viaje';
+  // Wayride headlines, one per trip state.
+  const headline = status === 'requested' ? 'Buscando tu viaje.'
+    : status === 'offered' ? 'Un buen viaje está cerca.'
+    : status === 'accepted' ? (minutesToPickup ? `Tu conductor llega en ${minutesToPickup} min.` : 'Tu conductor va en camino.')
+    : status === 'arrived' ? 'Tu conductor llegó.'
+    : status === 'in_progress' ? (arrival ? `Vas en camino. Llegas a las ${clock(arrival)}.` : 'Vas en camino.')
+    : 'Tu viaje';
+  const pill = status === 'requested' ? 'Solicitado' : status === 'offered' ? 'Ofrecido' : status === 'accepted' ? 'Aceptado'
+    : status === 'arrived' ? 'Llegó' : status === 'in_progress' ? 'En viaje' : String(status);
   const vehicle = [party?.vehicle_color, party?.vehicle_make, party?.vehicle_model].filter(Boolean).join(' ');
   const cancel = () => {
     const fee = passengerCancelFeeCents(trip);
-    Alert.alert('¿Cancelar el viaje?',
-      fee > 0 ? `Tu conductor ya va en camino o llegó. Si cancelas ahora se cobrarán ${formatUsd(fee)}, que se sumarán a tu próximo viaje.` : 'Puedes cancelar sin costo.',
-      [{ text: 'No cancelar', style: 'cancel' },
+    Alert.alert('¿Cancelar este viaje?',
+      fee > 0 ? `Tu conductor ya va en camino o llegó. Si cancelas ahora se cobrarán ${formatUsd(fee)}, que se sumarán a tu próximo viaje.` : 'Se le avisará al conductor. Puedes cancelar sin costo.',
+      [{ text: 'Mantener viaje', style: 'cancel' },
        { text: fee > 0 ? `Cancelar (${formatUsd(fee)})` : 'Cancelar viaje', style: 'destructive', onPress: () => void home.cancel() }]);
   };
   const shareTrip = () => void Share.share({ message: [
@@ -88,106 +89,94 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
     home.driverLocation ? `Ubicación del carro: https://maps.google.com/?q=${home.driverLocation.latitude},${home.driverLocation.longitude}` : null,
   ].filter(Boolean).join('\n') }).catch(() => undefined);
   const pin = (trip.passenger_pin ?? '').split('');
-  const mapHeight = Math.round(height * .42);
+  const mapHeight = Math.round(Math.min(320, height * .36));
+  const distance = trip.distance_km != null && Number.isFinite(Number(trip.distance_km)) ? `${Number(trip.distance_km).toFixed(1)} km` : '—';
+  const minutes = trip.distance_km != null && Number.isFinite(Number(trip.distance_km)) ? `${Math.max(1, Math.round(Number(trip.distance_km) / 0.6))} min` : '—';
+  const estimate = trip.fare_final != null ? formatUsd(Math.round(Number(trip.fare_final) * 100))
+    : trip.fare_estimate != null ? formatUsd(Math.round(Number(trip.fare_estimate) * 100)) : '—';
 
   return (
-    <View testID="passenger-active-trip" style={[styles.screen, { backgroundColor: colors.background }]}>
-      <View style={{ height: mapHeight }}>
-        <LiveRideMap passengerLocation={null} driverLocation={home.driverLocation} pickupLocation={searching ? pickup : null}
-          route={road.route} routePoints={legPoints} cameraBottomPadding={40} />
-        <Pressable testID="passenger-safety" accessibilityRole="button" onPress={() => setSafety(true)}
-          style={[styles.safetyButton, { top: insets.top + 12, backgroundColor: colors.background }]}>
-          <MaterialCommunityIcons name="shield-check" size={20} color="#3B82F6" />
-          <Text style={[styles.safetyText, { color: colors.foreground }]}>Seguridad</Text></Pressable>
-        {minutesToPickup && road.route ? <View style={[styles.mapTag, { backgroundColor: colors.foreground }]}>
-          <Text style={[styles.mapTagText, { color: colors.background }]}>{(road.route.distanceMeters / 1000).toFixed(1)} km</Text></View> : null}
+    <View testID="passenger-active-trip" style={[styles.screen, { backgroundColor: t.surface }]}>
+      <View style={{ paddingTop: insets.top, backgroundColor: t.surface }}>
+        <BrandHeader initial={profile.full_name ?? undefined} onAvatar={() => router.push('/(root)/(tabs)/profile')} />
       </View>
-      <ScrollView style={[styles.sheet, { backgroundColor: colors.background }]} showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 110, gap: 14 }}>
-        <View style={[styles.grip, { backgroundColor: colors.mutedForeground }]} />
-        <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[styles.headline, { color: colors.foreground }]}>{headline}</Text>
-        {home.error ? <Text style={[styles.error, { color: colors.destructive }]}>{home.error}</Text> : null}
-
-        {searching ? <View style={[styles.card, { borderColor: colors.border, alignItems: 'center' }]}>
-          <ActivityIndicator size="large" color={colors.foreground} />
-          <Text style={[styles.body, { color: colors.foreground, textAlign: 'center' }]}>Avisamos a los conductores cerca de {firstLine(trip.pickup_address)}.</Text>
-          <Text style={[styles.small, { color: colors.mutedForeground, textAlign: 'center' }]}>Si nadie acepta en {trip.scheduled_ride_id ? '15' : '5'} minutos, la solicitud se cancela sola y no se te cobra nada.</Text>
-        </View> : null}
-
-        {(status === 'accepted' || status === 'arrived') && pin.length ? <View testID="passenger-pin-card" style={[styles.pinCard, { backgroundColor: '#0B2A5B' }]}>
-          <Text style={styles.pinLabel}>Código PIN de este viaje</Text>
-          <View style={{ flexDirection: 'row', gap: 6 }}>{pin.map((digit, index) =>
-            <View key={index} style={styles.pinDigit}><Text style={styles.pinDigitText}>{digit}</Text></View>)}</View>
-        </View> : null}
-
-        {status === 'arrived' ? <WaitTimer arrivedAt={trip.arrived_at} audience="passenger" /> : null}
-
-        {!searching ? <View style={[styles.card, { borderColor: colors.border }]}>
-          <Text style={[styles.small, { color: colors.mutedForeground }]}>{trip.requested_vehicle_type === 'suv' ? 'Detalles de Pa’Hora XL' : 'Detalles de Pa’Hora'}</Text>
-          <Text style={[styles.cardTitle, { color: colors.foreground }]}>
-            {status === 'in_progress' ? `Vas hacia ${firstLine(trip.dropoff_address)}` : `Espera en el punto de partida: ${firstLine(trip.pickup_address)}`}</Text>
-          {trip.rider_name ? <Text style={[styles.small, { color: colors.mutedForeground }]}>Viaja: {trip.rider_name}{trip.rider_phone ? ` · ${trip.rider_phone}` : ''}</Text> : null}
-        </View> : null}
-
-        {trip.driver_id ? <View testID="passenger-driver-card" style={[styles.card, { borderColor: colors.border }]}>
-          <View style={styles.driverRow}>
-            <View>
-              {party?.driver_avatar_url ? <Image source={{ uri: party.driver_avatar_url }} style={styles.avatar} />
-                : <View style={[styles.avatar, { backgroundColor: colors.secondary, alignItems: 'center', justifyContent: 'center' }]}><Feather name="user" size={34} color={colors.foreground} /></View>}
-              {party?.driver_rating != null ? <View style={[styles.ratingTag, { backgroundColor: colors.secondary }]}>
-                <Feather name="star" size={12} color={colors.foreground} /><Text style={[styles.small, { color: colors.foreground }]}>{party.driver_rating.toFixed(2)}</Text></View> : null}
-            </View>
-            <MaterialCommunityIcons name={trip.requested_vehicle_type === 'suv' ? 'van-passenger' : 'car-side'} size={64} color={colors.foreground} />
-            <View style={{ flex: 1, alignItems: 'flex-end' }}>
-              <Text testID="passenger-driver-plate" style={[styles.plate, { color: colors.foreground }]}>{party?.vehicle_plate ?? '—'}</Text>
-              <Text style={[styles.body, { color: colors.mutedForeground, textAlign: 'right' }]}>{vehicle || 'Vehículo'}</Text>
-            </View>
-          </View>
-          <Text style={[styles.driverName, { color: colors.foreground }]}>{(party?.driver_name ?? 'Tu conductor').toUpperCase()}
-            {party?.driver_trips != null ? <Text style={[styles.small, { color: colors.mutedForeground }]}>   {party.driver_trips} viajes</Text> : null}</Text>
-          <Text style={[styles.small, { color: colors.mutedForeground }]}>{home.driverPresence.label}</Text>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Pressable testID="passenger-message-driver" accessibilityRole="button" onPress={() => router.push('/(root)/(tabs)/chat')}
-              style={[styles.action, { flex: 1, backgroundColor: colors.secondary }]}>
-              <MaterialCommunityIcons name="message-text" size={22} color={colors.foreground} /><Text style={[styles.actionText, { color: colors.foreground }]}>Mensaje</Text></Pressable>
-            <Pressable testID="passenger-call-driver" accessibilityRole="button" accessibilityLabel="Llamar al conductor" disabled={!party?.driver_phone}
-              onPress={() => party?.driver_phone && void Linking.openURL(`tel:${party.driver_phone.replace(/[^0-9+]/g, '')}`)}
-              style={[styles.action, { backgroundColor: colors.secondary, opacity: party?.driver_phone ? 1 : .4 }]}>
-              <Feather name="phone" size={22} color={colors.foreground} /></Pressable>
-            <Pressable testID="passenger-trip-more" accessibilityLabel="Más opciones" onPress={() => setSafety(true)} style={[styles.action, { backgroundColor: colors.secondary }]}>
-              <Feather name="more-horizontal" size={22} color={colors.foreground} /></Pressable>
-          </View>
-        </View> : null}
-
-        <View style={[styles.card, { borderColor: colors.border }]}>
-          <View style={styles.stop}><View style={[styles.stopDot, { borderColor: colors.foreground }]} /><Text style={[styles.body, { color: colors.foreground, flex: 1 }]}>{trip.pickup_address}</Text></View>
-          <View style={styles.stop}><View style={[styles.stopSquare, { backgroundColor: colors.foreground }]} /><Text style={[styles.body, { color: colors.foreground, flex: 1 }]}>{trip.dropoff_address}</Text></View>
-          {trip.fare_final == null && trip.fare_estimate == null
-            ? <TripFareEstimate trip={trip} scope={userId ?? 'passenger'} audience="passenger" />
-            : <TripFareSummary trip={trip} />}
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom + 110 }}>
+        <View style={{ height: mapHeight }}>
+          <LiveRideMap passengerLocation={null} driverLocation={home.driverLocation} pickupLocation={searching ? pickup : null}
+            route={road.route} routePoints={legPoints} cameraBottomPadding={24} />
         </View>
+        <View style={styles.panel}>
+          <StatusPill label={pill} tone={status === 'arrived' ? 'good' : 'signal'} testID="passenger-trip-status" />
+          <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[styles.headline, { color: t.foreground }]}>{headline}</Text>
+          <Text style={[styles.body, { color: t.mutedForeground }]}>
+            {searching ? 'Le ofrecemos tu viaje al conductor más cercano. Si no responde en 25 segundos, pasa al siguiente.'
+              : 'Te mantenemos al tanto mientras avanza tu viaje.'}</Text>
+          {home.error ? <Text style={[styles.body, { color: t.destructive }]}>{home.error}</Text> : null}
 
-        {status !== 'in_progress' ? <AppButton testID="passenger-cancel-trip" label="Cancelar viaje" variant="secondary" onPress={cancel} loading={home.actionLoading} /> : null}
+          <StopConnector pickup={trip.pickup_address} dropoff={trip.dropoff_address} pickupLabel="Recogida" dropoffLabel="Destino" />
+          <StatRow items={[['Estimado', estimate], ['Distancia', distance], ['Tiempo', minutes]]} />
+          {searching ? <Text style={[styles.small, { color: t.mutedForeground }]}>Si nadie acepta en {trip.scheduled_ride_id ? '15' : '5'} minutos, la solicitud se cancela sola y no se te cobra nada.</Text> : null}
+
+          {(status === 'accepted' || status === 'arrived') && pin.length ? <WCard testID="passenger-pin-card" style={{ backgroundColor: t.signal, borderColor: t.signal, flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={[styles.pinLabel, { color: t.signalText }]}>PIN de tu viaje{'\n'}<Text style={styles.small}>Díselo al conductor para empezar</Text></Text>
+            <View style={{ flexDirection: 'row', gap: 6 }}>{pin.map((digit, index) =>
+              <View key={index} style={[styles.pinDigit, { backgroundColor: t.signalText }]}><Text style={[styles.pinDigitText, { color: t.signal }]}>{digit}</Text></View>)}</View>
+          </WCard> : null}
+          {status === 'arrived' ? <WaitTimer arrivedAt={trip.arrived_at} audience="passenger" /> : null}
+
+          {trip.driver_id ? <WCard testID="passenger-driver-card">
+            <Text style={[styles.small, { color: t.mutedForeground }]}>Tu conductor</Text>
+            <View style={styles.driverRow}>
+              {party?.driver_avatar_url ? <Image source={{ uri: party.driver_avatar_url }} style={styles.avatar} />
+                : <View style={[styles.avatar, { backgroundColor: t.signalSoft, alignItems: 'center', justifyContent: 'center' }]}><Feather name="user" size={26} color={t.foreground} /></View>}
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.driverName, { color: t.foreground }]}>{party?.driver_name ?? 'Tu conductor'}</Text>
+                <Text style={[styles.small, { color: t.mutedForeground }]}>
+                  {party?.driver_rating != null ? `★ ${party.driver_rating.toFixed(2)}` : ''}{party?.driver_trips != null ? ` · ${party.driver_trips} viajes` : ''}</Text>
+                <Text style={[styles.small, { color: t.mutedForeground }]}>{home.driverPresence.label}</Text>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <Text testID="passenger-driver-plate" style={[styles.plate, { color: t.foreground }]}>{party?.vehicle_plate ?? '—'}</Text>
+                <Text style={[styles.small, { color: t.mutedForeground }]}>{vehicle || 'Vehículo'}</Text>
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <WButton testID="passenger-message-driver" variant="outline" icon="message-circle" label="Mensaje" style={{ flex: 1 }}
+                onPress={() => router.push('/(root)/(tabs)/chat')} />
+              <WButton testID="passenger-call-driver" variant="outline" icon="phone" label="Llamar" style={{ flex: 1 }} disabled={!party?.driver_phone}
+                onPress={() => party?.driver_phone && void Linking.openURL(`tel:${party.driver_phone.replace(/[^0-9+]/g, '')}`)} />
+            </View>
+          </WCard> : null}
+
+          {trip.rider_name ? <Text style={[styles.small, { color: t.mutedForeground }]}>Viaja: {trip.rider_name}{trip.rider_phone ? ` · ${trip.rider_phone}` : ''}</Text> : null}
+          {status === 'in_progress' || trip.fare_final != null ? <TripFareSummary trip={trip} /> : null}
+
+          {status !== 'in_progress' ? <WButton testID="passenger-cancel-trip" variant="outline" label="Cancelar viaje" onPress={cancel} loading={home.actionLoading} /> : null}
+          <WButton testID="passenger-safety" variant="link" icon="shield" label="Seguridad" onPress={() => setSafety(true)} />
+          <WButton testID="passenger-view-activity" variant="link" icon="file-text" label="Ver actividad del viaje" onPress={() => router.push('/(root)/(tabs)/rides')} />
+          <View style={[styles.footer]}>
+            <Feather name="shield" size={13} color={t.mutedForeground} />
+            <Text style={[styles.small, { color: t.mutedForeground }]}>Tu viaje, en buenas manos.</Text>
+          </View>
+        </View>
       </ScrollView>
 
-      <Modal transparent animationType="slide" visible={safety} onRequestClose={() => setSafety(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setSafety(false)} />
-        <View style={[styles.modal, { backgroundColor: colors.background, paddingBottom: insets.bottom + 18 }]}>
-          <View style={[styles.grip, { backgroundColor: colors.mutedForeground }]} />
-          <Text style={[styles.headline, { color: colors.foreground, textAlign: 'center' }]}>Seguridad</Text>
-          <Pressable testID="safety-share" onPress={() => { setSafety(false); shareTrip(); }} style={[styles.row, { borderBottomColor: colors.border }]}>
-            <Feather name="share-2" size={22} color={colors.foreground} /><View style={{ flex: 1 }}>
-              <Text style={[styles.cardTitle, { color: colors.foreground }]}>Compartir mi viaje</Text>
-              <Text style={[styles.small, { color: colors.mutedForeground }]}>Envía el conductor, la tablilla y la ruta a alguien de confianza</Text></View></Pressable>
-          <Pressable testID="safety-911" onPress={() => Alert.alert('¿Llamar al 911?', 'Usa esta opción solo en una emergencia.', [
-            { text: 'No', style: 'cancel' }, { text: 'Llamar al 911', style: 'destructive', onPress: () => void Linking.openURL('tel:911') }])}
-            style={[styles.row, { borderBottomColor: colors.border }]}>
-            <Feather name="alert-triangle" size={22} color="#DC2626" /><View style={{ flex: 1 }}>
-              <Text style={[styles.cardTitle, { color: '#DC2626' }]}>Llamar al 911</Text>
-              <Text style={[styles.small, { color: colors.mutedForeground }]}>Para emergencias</Text></View></Pressable>
-          {status !== 'in_progress' ? <Pressable testID="safety-cancel" onPress={() => { setSafety(false); cancel(); }} style={[styles.row, { borderBottomColor: colors.border }]}>
-            <Feather name="x-circle" size={22} color={colors.foreground} /><Text style={[styles.cardTitle, { color: colors.foreground }]}>Cancelar viaje</Text></Pressable> : null}
-          <AppButton label="Cerrar" variant="secondary" onPress={() => setSafety(false)} />
+      <Modal transparent animationType="fade" visible={safety} onRequestClose={() => setSafety(false)}>
+        <View style={styles.center}>
+          <View style={[styles.dialog, { backgroundColor: t.surface }]}>
+            <Text accessibilityRole="header" style={[styles.headline, { color: t.foreground, fontSize: 22 }]}>Seguridad</Text>
+            <Pressable testID="safety-share" onPress={() => { setSafety(false); shareTrip(); }} style={[styles.row, { borderBottomColor: t.border }]}>
+              <Feather name="share-2" size={20} color={t.foreground} /><View style={{ flex: 1 }}>
+                <Text style={[styles.cardTitle, { color: t.foreground }]}>Compartir mi viaje</Text>
+                <Text style={[styles.small, { color: t.mutedForeground }]}>Envía el conductor, la tablilla y la ruta a alguien de confianza</Text></View></Pressable>
+            <Pressable testID="safety-911" onPress={() => Alert.alert('¿Llamar al 911?', 'Usa esta opción solo en una emergencia.', [
+              { text: 'No', style: 'cancel' }, { text: 'Llamar al 911', style: 'destructive', onPress: () => void Linking.openURL('tel:911') }])}
+              style={[styles.row, { borderBottomColor: t.border }]}>
+              <Feather name="alert-triangle" size={20} color="#B42335" /><View style={{ flex: 1 }}>
+                <Text style={[styles.cardTitle, { color: '#B42335' }]}>Llamar al 911</Text>
+                <Text style={[styles.small, { color: t.mutedForeground }]}>Para emergencias</Text></View></Pressable>
+            <WButton variant="outline" label="Cerrar" onPress={() => setSafety(false)} />
+          </View>
         </View>
       </Modal>
     </View>
@@ -196,33 +185,20 @@ export function PassengerHome({ profile, userId, onSignOut, onSessionExpired }: 
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  sheet: { flex: 1, marginTop: -24, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
-  grip: { alignSelf: 'center', width: 42, height: 4, borderRadius: 8, opacity: .6 },
-  headline: { fontFamily: 'Jakarta-Bold', fontSize: 24, textAlign: 'center' },
-  error: { fontFamily: 'Jakarta-Medium', fontSize: 14, lineHeight: 20 },
-  card: { borderWidth: 1, borderRadius: 18, padding: 16, gap: 10 },
-  cardTitle: { fontFamily: 'Jakarta-Bold', fontSize: 18 },
-  body: { fontFamily: 'Jakarta', fontSize: 15, lineHeight: 21 },
-  small: { fontFamily: 'Jakarta', fontSize: 13, lineHeight: 18 },
-  pinCard: { borderRadius: 18, padding: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  pinLabel: { color: '#FFFFFF', fontFamily: 'Jakarta-SemiBold', fontSize: 17, flex: 1 },
-  pinDigit: { backgroundColor: '#2563EB', borderRadius: 10, width: 38, height: 46, alignItems: 'center', justifyContent: 'center' },
-  pinDigitText: { color: '#FFFFFF', fontFamily: 'Jakarta-Bold', fontSize: 24 },
-  driverRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  avatar: { width: 72, height: 72, borderRadius: 36 },
-  ratingTag: { position: 'absolute', bottom: -6, left: 6, flexDirection: 'row', alignItems: 'center', gap: 3, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 },
-  plate: { fontFamily: 'Jakarta-Bold', fontSize: 26, letterSpacing: 1 },
-  driverName: { fontFamily: 'Jakarta-Bold', fontSize: 20, marginTop: 6 },
-  action: { minHeight: 52, minWidth: 58, borderRadius: 14, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
-  actionText: { fontFamily: 'Jakarta-SemiBold', fontSize: 17 },
-  stop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  stopDot: { width: 12, height: 12, borderRadius: 6, borderWidth: 3 },
-  stopSquare: { width: 11, height: 11, borderRadius: 2 },
-  safetyButton: { position: 'absolute', right: 16, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 11, elevation: 4 },
-  safetyText: { fontFamily: 'Jakarta-SemiBold', fontSize: 16 },
-  mapTag: { position: 'absolute', left: 16, bottom: 36, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },
-  mapTagText: { fontFamily: 'Jakarta-SemiBold', fontSize: 15 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,.55)' },
-  modal: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingTop: 10, gap: 6 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 16, borderBottomWidth: StyleSheet.hairlineWidth },
+  panel: { paddingHorizontal: 20, paddingTop: 20, gap: 14 },
+  headline: { fontFamily: 'Jakarta-Bold', fontSize: 30, lineHeight: 36, letterSpacing: -0.8 },
+  body: { fontFamily: 'Jakarta', fontSize: 14, lineHeight: 20 },
+  small: { fontFamily: 'Jakarta', fontSize: 12.5, lineHeight: 18 },
+  cardTitle: { fontFamily: 'Jakarta-SemiBold', fontSize: 15 },
+  pinLabel: { fontFamily: 'Jakarta-Bold', fontSize: 16, flex: 1 },
+  pinDigit: { borderRadius: 10, width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
+  pinDigitText: { fontFamily: 'Jakarta-Bold', fontSize: 22 },
+  driverRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatar: { width: 54, height: 54, borderRadius: 27 },
+  plate: { fontFamily: 'Jakarta-Bold', fontSize: 18, letterSpacing: 1 },
+  driverName: { fontFamily: 'Jakarta-Bold', fontSize: 17 },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingTop: 4 },
+  center: { flex: 1, backgroundColor: 'rgba(8,19,33,.45)', justifyContent: 'center', padding: 18 },
+  dialog: { borderRadius: 22, padding: 20, gap: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth },
 });

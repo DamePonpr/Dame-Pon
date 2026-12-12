@@ -3,6 +3,7 @@ import { useDriverPresence } from '../context/DriverPresenceContext';
 import {
   acceptTrip,
   cancelTrip,
+  declineTripOffer,
   getDriverActiveTrip,
   getDriverSetup,
   getMunicipalities,
@@ -210,8 +211,8 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
   const accept = useCallback(async (trip: Trip) => {
     if (!userId || mutation.current || activeTripRef.current) return;
     if (!presence.online) { setError('Necesitas GPS conectado y una ubicación reciente para aceptar un viaje.'); return; }
-    if (!workContextReady || workContextError) { setError('Comprueba la cobertura antes de aceptar. Reintenta la conexión.'); return; }
-    if (workContext?.enabled) { setPendingAcceptance({trip, afterTrip: null}); return; }
+    // Wayride dispatch: the offer lasts 25 s, so accept right away. Where to work
+    // after the trip is asked when it ends (zona), not before accepting.
     await mutate(async current => {
       const result = await acceptance.current.run({actorId: userId, tripId: trip.id, configured: false, afterTrip: null},
         () => actor.current.id, acceptTrip, (id, choice) => acceptTripWithPreferences(id, choice, userId));
@@ -219,7 +220,14 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
       if (result.error) { handleError(result.error); return; }
       applyActiveTrip(result.data);
     });
-  }, [applyActiveTrip, handleError, mutate, userId, presence.online, workContext, workContextReady, workContextError]);
+  }, [applyActiveTrip, handleError, mutate, userId, presence.online]);
+  const decline = useCallback(async (trip: Trip) => {
+    if (!userId) return;
+    setTrips(list => list.filter(item => item.id !== trip.id));
+    const result = await declineTripOffer(trip.id);
+    if (result.error) setError(result.error);
+    void refresh();
+  }, [refresh, userId]);
   const confirmAcceptance = useCallback(async () => {
     if (!userId || !pendingAcceptance?.afterTrip || !workContext?.enabled || !workContextReady || workContextError || !presence.online || activeTripRef.current) return;
     const intent = pendingAcceptance;
@@ -360,6 +368,7 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
     setVehicle,
     toggleOnline,
     accept,
+    decline,
     updateStatus,
     markArrived,
     cancel,

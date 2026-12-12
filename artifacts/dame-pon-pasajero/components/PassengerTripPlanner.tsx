@@ -1,10 +1,13 @@
+// Passenger planner, Wayride layout: brand header, map on top, and one planning
+// panel ("¿Pa’ dónde vamos hoy?") with pickup/destination, ride options,
+// "Buscar viaje" → reviewed estimate → "Pedir Pa’Hora".
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Image, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppButton } from '@workspace/dame-pon-shared/components/AppButton';
 import { LiveRideMap } from '@workspace/dame-pon-shared/components/LiveRideMap';
-import { useColors } from '@workspace/dame-pon-shared/hooks/useColors';
+import { BrandHeader, Eyebrow, StopConnector, WButton, WCard, useWayrideTheme } from '@workspace/dame-pon-shared/components/WayrideKit';
 import { useFareQuote } from '@workspace/dame-pon-shared/hooks/useFareQuote';
 import { useRoadRoute } from '@workspace/dame-pon-shared/hooks/useRoadRoute';
 import { reverseGeocode, searchAddresses, type AddressResult } from '@workspace/dame-pon-shared/lib/addressSearch';
@@ -20,19 +23,31 @@ import type { LocationValue } from '@workspace/dame-pon-shared/types/type';
 import type { usePassengerHome } from '@/hooks/usePassengerHome';
 import type { PassengerRequestSnapshot } from '@/lib/passenger-trip-draft';
 import { usePassengerTripPlan } from '@/store/passenger-trip-plan';
-import { PassengerRideSheet } from './PassengerRideSheet';
 
 type Field = 'origin' | 'destination';
 type When = { mode: 'now' } | { mode: 'later'; at: Date };
 type Rider = { name: string; phone: string } | null;
 type Overlay = null | 'when' | 'schedule' | 'rider' | 'payment' | 'saved';
 
+const CAR_IMAGES = {
+  sedan: require('@workspace/dame-pon-shared/assets/rides/pahora.png'),
+  xl: require('@workspace/dame-pon-shared/assets/rides/pahora-xl.png'),
+};
+const TAGLINES: Record<string, string> = { sedan: 'Tu día a día, más fácil', xl: 'Más espacio. Más posibilidades.' };
+// Popular places, like Wayride's "Popular in San Francisco".
+const POPULAR: Array<LocationValue & { title: string; subtitle: string; icon: keyof typeof Feather.glyphMap }> = [
+  { title: 'Aeropuerto Luis Muñoz Marín (SJU)', subtitle: 'Carolina · Terminales A–D', icon: 'send', address: 'Aeropuerto Internacional Luis Muñoz Marín, Carolina, Puerto Rico', latitude: 18.4394, longitude: -66.0018 },
+  { title: 'Viejo San Juan', subtitle: 'Paseo de la Princesa, San Juan', icon: 'map-pin', address: 'Viejo San Juan, San Juan, Puerto Rico', latitude: 18.4635, longitude: -66.1162 },
+  { title: 'Plaza Las Américas', subtitle: 'Ave. F. D. Roosevelt, Hato Rey', icon: 'shopping-bag', address: 'Plaza Las Américas, Hato Rey, San Juan, Puerto Rico', latitude: 18.4228, longitude: -66.0738 },
+  { title: 'Coliseo de Puerto Rico', subtitle: 'José Miguel Agrelot, Hato Rey', icon: 'music', address: 'Coliseo de Puerto Rico José Miguel Agrelot, San Juan, Puerto Rico', latitude: 18.4268, longitude: -66.0607 },
+  { title: 'Condado', subtitle: 'Ave. Ashford, San Juan', icon: 'sun', address: 'Condado, San Juan, Puerto Rico', latitude: 18.4578, longitude: -66.0735 },
+];
+
 const km = (a: RoadPoint, b: RoadPoint) => {
   const r = (d: number) => d * Math.PI / 180;
   const h = Math.sin(r(b.latitude - a.latitude) / 2) ** 2 + Math.cos(r(a.latitude)) * Math.cos(r(b.latitude)) * Math.sin(r(b.longitude - a.longitude) / 2) ** 2;
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 };
-const distanceLabel = (value: number) => value < 1 ? `${Math.round(value * 1000)} m` : `${value < 10 ? value.toFixed(1) : Math.round(value)} km`;
 const clock = (date: Date) => date.toLocaleTimeString('es-PR', { hour: 'numeric', minute: '2-digit' });
 const dayLabel = (date: Date) => {
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -48,15 +63,17 @@ const rest = (address: string) => address.split(',').slice(1).join(',').trim();
 export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
   userId: string; profile: Profile; home: ReturnType<typeof usePassengerHome>; onSignOut: () => void;
 }) {
-  const colors = useColors(), insets = useSafeAreaInsets(), { height } = useWindowDimensions();
+  const t = useWayrideTheme(), insets = useSafeAreaInsets(), { height } = useWindowDimensions();
   const { draft, activate, dispatch } = usePassengerTripPlan();
   const scoped = draft.actorId === userId;
   const stage = scoped ? draft.stage : 'home';
+  const reviewing = stage === 'review' || stage === 'confirm';
   const origin = scoped ? draft.origin : null, destination = scoped ? draft.destination : null;
   const locked = scoped && (draft.submitting || draft.uncertain);
-  const bottomInset = (Platform.OS === 'web' ? 84 : 58 + insets.bottom) + 8;
+  const bottomInset = (Platform.OS === 'web' ? 70 : 64 + insets.bottom) + 8;
 
-  const [focus, setFocus] = useState<Field>('destination');
+  const [search, setSearch] = useState<null | Field>(null);
+  const [searchText, setSearchText] = useState('');
   const [results, setResults] = useState<AddressResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
@@ -66,10 +83,7 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [scheduleDay, setScheduleDay] = useState(0);
   const [scheduleTime, setScheduleTime] = useState<Date | null>(null);
-  const [afterSchedule, setAfterSchedule] = useState<'plan' | 'review'>('plan');
   const [pin, setPin] = useState<null | { field: Field; start: RoadPoint; point: LocationValue | null; resolving: boolean }>(null);
-  const [confirmPoint, setConfirmPoint] = useState<LocationValue | null>(null);
-  const [confirmResolving, setConfirmResolving] = useState(false);
   const [nearby, setNearby] = useState<NearbyCar[]>([]);
   const [fareConfig, setFareConfig] = useState<FareConfig | null>(null);
   const [saved, setSaved] = useState<SavedPlace[]>([]);
@@ -77,12 +91,11 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
   const [localError, setLocalError] = useState('');
   const [localNotice, setLocalNotice] = useState('');
   const [showUpcoming, setShowUpcoming] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const submitting = useRef(false);
   const reverseSeq = useRef(0);
 
   const road = useRoadRoute(`${userId}:planner:${scoped ? draft.requestId : 'empty'}`, origin, destination);
-  const fare = useFareQuote(userId, origin, destination, (stage === 'review' || stage === 'confirm') && road.status === 'ready' && !draft.uncertain);
+  const fare = useFareQuote(userId, origin, destination, reviewing && road.status === 'ready' && !draft.uncertain);
   const category = SUPPORTED_PASSENGER_CATEGORIES.find(item => item.id === draft.categoryId) ?? SUPPORTED_PASSENGER_CATEGORIES[0];
   const validity = validatePassengerTripPlan({ userId, origin, destination, route: road.route, categoryId: draft.categoryId,
     paymentMethod: draft.paymentMethod, quotesRequired: fare.required, quote: fare.quote, quoteValidUntil: fare.quoteValidUntil });
@@ -95,39 +108,35 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
     void getMyScheduledRides().then(setReservations);
   }, []);
   useEffect(() => { refreshLists(); }, [refreshLists, userId]);
-  // GPS fills the pickup, like Uber's "Ubicación actual".
   useEffect(() => {
     if (home.pickup && isPuertoRicoPoint(home.pickup)) dispatch(userId, { type: 'gps', point: home.pickup });
   }, [dispatch, home.pickup, userId]);
-  // Cars near the pickup on the map and the pickup time, refreshed every 20 s.
   useEffect(() => {
-    if (!here || (stage !== 'review' && stage !== 'confirm')) { setNearby([]); return; }
+    if (!here) { setNearby([]); return; }
     let alive = true;
     const load = () => void getNearbyDrivers(here).then(cars => { if (alive) setNearby(cars); });
     load();
     const timer = setInterval(load, 20_000);
     return () => { alive = false; clearInterval(timer); };
-  }, [here?.latitude, here?.longitude, stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [here?.latitude, here?.longitude]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Address search for the field being edited.
-  const query = scoped ? (focus === 'origin' ? draft.originQuery : draft.destinationQuery) : '';
-  const selectedForFocus = focus === 'origin' ? origin : destination;
+  // Address search inside the "¿Pa’ dónde vas?" card.
   useEffect(() => {
-    if (stage !== 'plan' || selectedForFocus || query.trim().length < 3) { setResults([]); setSearching(false); setSearchError(''); return; }
+    if (!search || searchText.trim().length < 3) { setResults([]); setSearching(false); setSearchError(''); return; }
     const controller = new AbortController();
     setSearching(true); setSearchError('');
     const timer = setTimeout(() => {
-      void searchAddresses(query, controller.signal).then(found => {
+      void searchAddresses(searchText, controller.signal).then(found => {
         if (controller.signal.aborted) return;
         setResults(found); setSearching(false);
-        if (!found.length) setSearchError('No encontramos esa dirección. Prueba con otro nombre o fíjala en el mapa.');
+        if (!found.length) setSearchError('No encontramos ese lugar. Prueba otra dirección o escógelo en el mapa.');
       }).catch(() => {
         if (controller.signal.aborted) return;
-        setSearching(false); setSearchError('El buscador está lento. Inténtalo otra vez o fija la ubicación en el mapa.');
+        setSearching(false); setSearchError('La búsqueda no está disponible ahora. Escoge un lugar popular o márcalo en el mapa.');
       });
     }, 350);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [query, selectedForFocus, stage]);
+  }, [search, searchText]);
 
   const recent = useMemo(() => {
     const seen = new Set<string>(); const list: LocationValue[] = [];
@@ -142,44 +151,39 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
         list.push({ address: point.address, latitude: Number(point.latitude), longitude: Number(point.longitude) });
       }
     }
-    return list.slice(0, 8);
+    return list.slice(0, 4);
   }, [home.history]);
 
-  const go = useCallback((next: 'home' | 'plan' | 'review' | 'confirm') => {
+  const go = useCallback((next: 'home' | 'review') => {
     Keyboard.dismiss(); setLocalError('');
     dispatch(userId, { type: 'stage', stage: next });
   }, [dispatch, userId]);
   const goBack = useCallback(() => {
     if (overlay) { setOverlay(null); return; }
     if (pin) { setPin(null); return; }
-    const current = usePassengerTripPlan.getState().draft;
-    if (current.uncertain) { go('home'); return; }
-    go(current.stage === 'confirm' ? 'review' : current.stage === 'review' ? 'plan' : 'home');
-  }, [go, overlay, pin]);
+    if (search) { setSearch(null); return; }
+    go('home');
+  }, [go, overlay, pin, search]);
   useEffect(() => {
-    if (stage === 'home' && !overlay && !pin) return;
+    if (stage === 'home' && !overlay && !pin && !search) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => { goBack(); return true; });
     return () => subscription.remove();
-  }, [goBack, overlay, pin, stage]);
+  }, [goBack, overlay, pin, search, stage]);
 
   const choose = (field: Field, point: LocationValue) => {
     if (locked) return;
     dispatch(userId, { type: 'select', field, point });
     if (field === 'origin') home.choosePickup(point);
-    setResults([]); setLocalError('');
-    const state = usePassengerTripPlan.getState().draft;
-    if (field === 'origin' && !state.destination) { setFocus('destination'); return; }
-    if (field === 'destination' && !state.origin) { setFocus('origin'); return; }
-    if (state.origin && state.destination) { setExpanded(false); go('review'); }
+    setSearch(null); setResults([]); setLocalError('');
+    if (stage !== 'home') go('home'); // changed a stop: review the new estimate again
   };
-  const startPlan = (nextFocus: Field = 'destination') => {
-    activate(userId); setFocus(nextFocus);
-    if (scoped && draft.uncertain) { go('review'); return; }
-    go('plan');
+  const openSearch = (field: Field) => {
+    if (locked) return;
+    activate(userId); setSearchText(''); setResults([]); setSearch(field);
   };
   const openPin = (field: Field) => {
     const start = (field === 'origin' ? origin : destination) ?? home.pickup ?? { latitude: 18.2341, longitude: -66.0485 };
-    Keyboard.dismiss();
+    Keyboard.dismiss(); setSearch(null);
     setPin({ field, start: { latitude: start.latitude, longitude: start.longitude }, point: null, resolving: true });
   };
   const resolveCenter = (point: RoadPoint, apply: (value: LocationValue | null, resolving: boolean) => void) => {
@@ -195,8 +199,15 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
     const rule = ruleFor(fareConfig, vehicleType);
     return rule && fareConfig ? estimateFare(rule, fareConfig.settings, road.route.distanceMeters, road.route.durationSeconds)?.totalCents ?? null : null;
   };
+  const minimumFor = (vehicleType: 'sedan' | 'suv') => {
+    const rule = ruleFor(fareConfig, vehicleType);
+    return rule ? rule.minimumCents : null;
+  };
   const pickupMinutes = nearby.length ? Math.min(...nearby.map(car => car.minutesAway)) : null;
   const tripMinutes = road.route ? Math.max(1, Math.round(road.route.durationSeconds / 60)) : null;
+  const tripKm = road.route ? road.route.distanceMeters / 1000 : null;
+  const bookingLater = when.mode === 'later';
+  const price = priceFor(categoryVehicleType(draft.categoryId));
 
   const submit = async () => {
     if (submitting.current) return;
@@ -217,7 +228,7 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
     }
     if (!home.tripLoadReady) return;
     const recovering = current.uncertain && !!current.pending;
-    if (!recovering && !validity.ready) { setLocalError(validity.error ?? 'Revisa tu viaje antes de confirmar.'); return; }
+    if (!recovering && !validity.ready) { setLocalError(validity.error ?? 'Revisa tu estimado antes de pedir.'); return; }
     const snapshot: PassengerRequestSnapshot = recovering ? current.pending! : {
       userId, origin: current.origin!, destination: current.destination!, route: road.route!, categoryId: current.categoryId,
       paymentMethod: current.paymentMethod, quote: fare.quote, quoteValidUntil: fare.quoteValidUntil, requestId: current.requestId,
@@ -230,7 +241,7 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
       if (result?.errorCode === 'request_uncertain' || result?.errorCode === 'request_conflict') dispatch(userId, { type: 'uncertain' });
       else if (result?.error) {
         dispatch(userId, { type: 'settled' });
-        if (result.errorCode === 'quote_expired') fare.invalidate(snapshot.quote?.id);
+        if (result.errorCode === 'quote_expired') { fare.invalidate(snapshot.quote?.id); setLocalNotice('Tu estimado se actualizó. Revísalo antes de pedir.'); }
       } else if (result?.data) { dispatch(userId, { type: 'reset' }); setRider(null); }
       else dispatch(userId, { type: 'settled' });
     } catch {
@@ -238,455 +249,398 @@ export function PassengerTripPlanner({ userId, profile, home, onSignOut }: {
       setLocalError('No pudimos confirmar la respuesta. Reintenta la misma solicitud para comprobarla.');
     } finally { submitting.current = false; }
   };
+  const primary = () => {
+    if (!destination) { openSearch('destination'); return; }
+    if (!origin) { openSearch('origin'); return; }
+    if (!reviewing && !draft.uncertain) { go('review'); return; }
+    void submit();
+  };
 
   const error = localError || home.error;
-  const notices = <>
-    {localNotice ? <Pressable testID="passenger-local-notice" onPress={() => setLocalNotice('')} style={[styles.notice, { borderColor: colors.border, backgroundColor: colors.card }]}>
-      <Feather name="calendar" size={18} color={colors.primary} />
-      <Text style={[styles.noticeText, { color: colors.foreground }]}>{localNotice}</Text></Pressable> : null}
-    {home.notice ? <Pressable testID="passenger-request-expired" accessibilityRole="button" onPress={home.clearNotice}
-      style={[styles.notice, { borderColor: colors.border, backgroundColor: colors.card }]}>
-      <Feather name="info" size={18} color={colors.primary} />
-      <Text accessibilityLiveRegion="polite" style={[styles.noticeText, { color: colors.foreground }]}>{home.notice}</Text></Pressable> : null}
-    {error ? <Text selectable accessibilityLiveRegion="polite" style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
-  </>;
-  const chip = (id: string, icon: keyof typeof Feather.glyphMap, label: string, onPress: () => void, active = false) =>
-    <Pressable testID={id} accessibilityRole="button" onPress={onPress}
-      style={[styles.chip, { backgroundColor: active ? colors.foreground : colors.secondary }]}>
-      <Feather name={icon} size={17} color={active ? colors.background : colors.foreground} />
-      <Text numberOfLines={1} style={[styles.chipText, { color: active ? colors.background : colors.foreground }]}>{label}</Text>
-      <Feather name="chevron-down" size={16} color={active ? colors.background : colors.foreground} /></Pressable>;
-  const whenLabel = when.mode === 'now' ? 'Iniciar viaje' : `${dayLabel(when.at)} ${clock(when.at)}`;
-  const riderLabel = rider ? `Para ${firstLine(rider.name)}` : 'Para mí';
-  const placeRow = (key: string, icon: keyof typeof Feather.glyphMap, title: string, subtitle: string, onPress: () => void, meta?: string) =>
-    <Pressable key={key} testID={key} accessibilityRole="button" onPress={onPress} style={[styles.placeRow, { borderBottomColor: colors.border }]}>
-      <View style={styles.placeIcon}><Feather name={icon} size={20} color={colors.foreground} />
-        {meta ? <Text style={[styles.placeMeta, { color: colors.mutedForeground }]}>{meta}</Text> : null}</View>
-      <View style={{ flex: 1 }}><Text numberOfLines={1} style={[styles.placeTitle, { color: colors.foreground }]}>{title}</Text>
-        {subtitle ? <Text numberOfLines={1} style={[styles.placeSub, { color: colors.mutedForeground }]}>{subtitle}</Text> : null}</View>
-    </Pressable>;
 
-  // ---------- Overlays (Uber's bottom sheets) ----------
+  // ---------------------------------------------------------------- overlays
   const days = Array.from({ length: 8 }, (_, index) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + index); return d; });
   const slots = (() => {
     const base = days[scheduleDay]; const list: Date[] = [];
     const earliest = Date.now() + 30 * 60_000;
     for (let m = 0; m < 24 * 60; m += 15) {
-      const t = new Date(base); t.setMinutes(m);
-      if (t.getTime() >= earliest) list.push(t);
+      const slot = new Date(base); slot.setMinutes(m);
+      if (slot.getTime() >= earliest) list.push(slot);
     }
     return list;
   })();
   const sheet = (title: string, body: React.ReactNode, footer?: React.ReactNode) =>
-    <Modal transparent animationType="slide" visible onRequestClose={() => setOverlay(null)}>
-      <Pressable style={styles.backdrop} onPress={() => setOverlay(null)} />
-      <View style={[styles.modalSheet, { backgroundColor: colors.background, paddingBottom: insets.bottom + 16 }]}>
-        <View style={[styles.grip, { backgroundColor: colors.mutedForeground }]} />
-        <Text accessibilityRole="header" style={[styles.modalTitle, { color: colors.foreground }]}>{title}</Text>
-        <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: height * .6 }}>{body}</ScrollView>
-        {footer}
+    <Modal transparent animationType="fade" visible onRequestClose={() => setOverlay(null)}>
+      <View style={styles.center}>
+        <View style={[styles.dialog, { backgroundColor: t.surface }]}>
+          <View style={styles.between}>
+            <Text accessibilityRole="header" style={[styles.h3, { color: t.foreground, flex: 1 }]}>{title}</Text>
+            <Pressable accessibilityLabel="Cerrar" hitSlop={10} onPress={() => setOverlay(null)}><Feather name="x" size={22} color={t.foreground} /></Pressable>
+          </View>
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: height * .55 }}>{body}</ScrollView>
+          {footer}
+        </View>
       </View>
     </Modal>;
   const radioRow = (id: string, icon: keyof typeof Feather.glyphMap, title: string, subtitle: string, checked: boolean, onPress: () => void) =>
-    <Pressable testID={id} accessibilityRole="radio" accessibilityState={{ checked }} onPress={onPress}
-      style={[styles.radioRow, { borderBottomColor: colors.border }]}>
-      <Feather name={icon} size={24} color={colors.foreground} />
-      <View style={{ flex: 1 }}><Text style={[styles.placeTitle, { color: colors.foreground }]}>{title}</Text>
-        {subtitle ? <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>{subtitle}</Text> : null}</View>
-      <Feather name={checked ? 'disc' : 'circle'} size={24} color={colors.foreground} /></Pressable>;
+    <Pressable key={id} testID={id} accessibilityRole="radio" accessibilityState={{ checked }} onPress={onPress}
+      style={[styles.listRow, { borderBottomColor: t.border }]}>
+      <View style={[styles.rowIcon, { backgroundColor: t.signalSoft }]}><Feather name={icon} size={18} color={t.foreground} /></View>
+      <View style={{ flex: 1 }}><Text style={[styles.h4, { color: t.foreground }]}>{title}</Text>
+        {subtitle ? <Text style={[styles.small, { color: t.mutedForeground }]}>{subtitle}</Text> : null}</View>
+      <Feather name={checked ? 'check-circle' : 'circle'} size={20} color={t.foreground} /></Pressable>;
 
   const overlays = <>
-    {overlay === 'when' ? sheet('¿Cuándo necesitas un viaje?', <>
-      {radioRow('when-now', 'clock', 'Ahora', 'Pide un viaje, súbete al vehículo y relájate', when.mode === 'now', () => { setWhen({ mode: 'now' }); setOverlay(null); })}
-      {radioRow('when-later', 'calendar', 'Más tarde', 'Reserva para más tranquilidad', when.mode === 'later', () => {
+    {overlay === 'when' ? sheet('¿Cuándo sales?', <>
+      {radioRow('when-now', 'clock', 'Viajar ahora', 'Te buscamos el conductor más cercano', when.mode === 'now', () => { setWhen({ mode: 'now' }); setOverlay(null); })}
+      {radioRow('when-later', 'calendar', 'Reservar para más tarde', 'Hasta 30 días antes', when.mode === 'later', () => {
         setScheduleDay(0); setScheduleTime(when.mode === 'later' ? when.at : null); setOverlay('schedule');
       })}
     </>) : null}
     {overlay === 'schedule' ? sheet('Elige un horario', <View style={{ gap: 14 }}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
         {days.map((d, index) => <Pressable key={d.toISOString()} testID={`schedule-day-${index}`} onPress={() => { setScheduleDay(index); setScheduleTime(null); }}
-          style={[styles.dayChip, { backgroundColor: index === scheduleDay ? colors.foreground : colors.secondary }]}>
-          <Text style={{ color: index === scheduleDay ? colors.background : colors.foreground, fontFamily: 'Jakarta-SemiBold' }}>{dayLabel(d)}</Text></Pressable>)}
+          style={[styles.chip, { backgroundColor: index === scheduleDay ? t.signal : t.surface, borderColor: index === scheduleDay ? t.signal : t.border }]}>
+          <Text style={[styles.chipText, { color: index === scheduleDay ? t.signalText : t.foreground }]}>{dayLabel(d)}</Text></Pressable>)}
       </ScrollView>
       <View style={styles.slotGrid}>
-        {slots.length ? slots.map(t => {
-          const active = scheduleTime?.getTime() === t.getTime();
-          return <Pressable key={t.toISOString()} testID={`schedule-slot-${t.getHours()}-${t.getMinutes()}`} onPress={() => setScheduleTime(t)}
-            style={[styles.slot, { backgroundColor: active ? colors.foreground : colors.secondary }]}>
-            <Text style={{ color: active ? colors.background : colors.foreground, fontFamily: 'Jakarta-SemiBold' }}>{clock(t)}</Text></Pressable>;
-        }) : <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>Ya no quedan horas para hoy. Escoge otro día.</Text>}
+        {slots.length ? slots.map(slot => {
+          const active = scheduleTime?.getTime() === slot.getTime();
+          return <Pressable key={slot.toISOString()} testID={`schedule-slot-${slot.getHours()}-${slot.getMinutes()}`} onPress={() => setScheduleTime(slot)}
+            style={[styles.slot, { backgroundColor: active ? t.signal : t.surface, borderColor: active ? t.signal : t.border }]}>
+            <Text style={[styles.chipText, { color: active ? t.signalText : t.foreground }]}>{clock(slot)}</Text></Pressable>;
+        }) : <Text style={[styles.small, { color: t.mutedForeground }]}>Ya no quedan horas para hoy. Escoge otro día.</Text>}
       </View>
-      {scheduleTime && tripMinutes ? <Text style={[styles.placeTitle, { color: colors.foreground, textAlign: 'center' }]}>
-        Hora de llegada al destino: {clock(new Date(scheduleTime.getTime() + tripMinutes * 60_000))}{'\n'}
-        <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>Aproximadamente {tripMinutes} min de viaje</Text></Text> : null}
-      <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>Política de reservas de Pa’Hora: cancela gratis antes de que se asigne un conductor. Te buscamos conductor 10 minutos antes de la hora.</Text>
-    </View>, <AppButton testID="schedule-continue" label="Continuar" disabled={!scheduleTime} onPress={() => {
+      <Text style={[styles.small, { color: t.mutedForeground }]}>Cancela gratis antes de que se asigne un conductor. Te buscamos conductor 10 minutos antes de la hora.</Text>
+    </View>, <WButton testID="schedule-continue" label="Continuar" disabled={!scheduleTime} onPress={() => {
       if (!scheduleTime) return;
       setWhen({ mode: 'later', at: scheduleTime }); setOverlay(null);
-      if (afterSchedule === 'review' && origin && destination) go('review'); else if (stage === 'home') startPlan();
     }} />) : null}
-    {overlay === 'rider' ? sheet('Cambia de usuario', <View>
-      {radioRow('rider-me', 'user', 'Para mí', profile.full_name ?? '', riderDraft.mode === 'me', () => setRiderDraft(value => ({ ...value, mode: 'me' })))}
-      {radioRow('rider-other', 'user-plus', 'Para otra persona', 'El conductor verá su nombre y la llamará al llegar', riderDraft.mode === 'other', () => setRiderDraft(value => ({ ...value, mode: 'other' })))}
+    {overlay === 'rider' ? sheet('¿Quién viaja?', <View>
+      {radioRow('rider-me', 'user', 'Yo', profile.full_name ?? '', riderDraft.mode === 'me', () => setRiderDraft(value => ({ ...value, mode: 'me' })))}
+      {radioRow('rider-other', 'user-plus', 'Otra persona', 'El conductor verá su nombre y la llamará al llegar', riderDraft.mode === 'other', () => setRiderDraft(value => ({ ...value, mode: 'other' })))}
       {riderDraft.mode === 'other' ? <View style={{ gap: 10, paddingVertical: 12 }}>
-        <TextInput testID="rider-name" placeholder="Nombre de quien viaja" placeholderTextColor={colors.mutedForeground} value={riderDraft.name}
-          onChangeText={name => setRiderDraft(value => ({ ...value, name }))} style={[styles.input, { color: colors.foreground, backgroundColor: colors.secondary }]} />
-        <TextInput testID="rider-phone" placeholder="Teléfono (787…)" keyboardType="phone-pad" placeholderTextColor={colors.mutedForeground} value={riderDraft.phone}
-          onChangeText={phone => setRiderDraft(value => ({ ...value, phone }))} style={[styles.input, { color: colors.foreground, backgroundColor: colors.secondary }]} />
+        <TextInput testID="rider-name" placeholder="Nombre de quien viaja" placeholderTextColor={t.mutedForeground} value={riderDraft.name}
+          onChangeText={name => setRiderDraft(value => ({ ...value, name }))} style={[styles.input, { color: t.foreground, borderColor: t.border }]} />
+        <TextInput testID="rider-phone" placeholder="Teléfono (787…)" keyboardType="phone-pad" placeholderTextColor={t.mutedForeground} value={riderDraft.phone}
+          onChangeText={phone => setRiderDraft(value => ({ ...value, phone }))} style={[styles.input, { color: t.foreground, borderColor: t.border }]} />
       </View> : null}
-    </View>, <AppButton testID="rider-done" label="Listo" disabled={riderDraft.mode === 'other' && (riderDraft.name.trim().length < 2 || !/^[0-9+() -]{7,20}$/.test(riderDraft.phone.trim()))}
+    </View>, <WButton testID="rider-done" label="Listo" disabled={riderDraft.mode === 'other' && (riderDraft.name.trim().length < 2 || !/^[0-9+() -]{7,20}$/.test(riderDraft.phone.trim()))}
       onPress={() => { setRider(riderDraft.mode === 'other' ? { name: riderDraft.name.trim(), phone: riderDraft.phone.trim() } : null); setOverlay(null); }} />) : null}
-    {overlay === 'saved' ? sheet('Ubicaciones guardadas', <View>
-      {saved.length ? saved.map(place => <View key={place.id} style={[styles.radioRow, { borderBottomColor: colors.border }]}>
-        <Pressable style={{ flex: 1, flexDirection: 'row', gap: 14, alignItems: 'center' }} onPress={() => { setOverlay(null); choose(focus, place); }}>
-          <Feather name={place.kind === 'home' ? 'home' : place.kind === 'work' ? 'briefcase' : 'star'} size={22} color={colors.foreground} />
-          <View style={{ flex: 1 }}><Text style={[styles.placeTitle, { color: colors.foreground }]}>{place.label}</Text>
-            <Text numberOfLines={1} style={[styles.placeSub, { color: colors.mutedForeground }]}>{place.address}</Text></View></Pressable>
+    {overlay === 'saved' ? sheet('Tus lugares', <View>
+      {saved.length ? saved.map(place => <View key={place.id} style={[styles.listRow, { borderBottomColor: t.border }]}>
+        <Pressable style={{ flex: 1, flexDirection: 'row', gap: 12, alignItems: 'center' }} onPress={() => { setOverlay(null); choose('destination', place); }}>
+          <View style={[styles.rowIcon, { backgroundColor: t.signalSoft }]}><Feather name={place.kind === 'home' ? 'home' : place.kind === 'work' ? 'briefcase' : 'star'} size={18} color={t.foreground} /></View>
+          <View style={{ flex: 1 }}><Text style={[styles.h4, { color: t.foreground }]}>{place.label}</Text>
+            <Text numberOfLines={1} style={[styles.small, { color: t.mutedForeground }]}>{place.address}</Text></View></Pressable>
         <Pressable accessibilityLabel={`Borrar ${place.label}`} hitSlop={10} onPress={() => void deleteSavedPlace(place.id).then(refreshLists)}>
-          <Feather name="trash-2" size={20} color={colors.mutedForeground} /></Pressable>
-      </View>) : <Text style={[styles.placeSub, { color: colors.mutedForeground, paddingVertical: 12 }]}>Todavía no tienes ubicaciones guardadas.</Text>}
+          <Feather name="trash-2" size={18} color={t.mutedForeground} /></Pressable>
+      </View>) : <Text style={[styles.small, { color: t.mutedForeground, paddingVertical: 12 }]}>Todavía no tienes lugares guardados.</Text>}
       {(destination ?? origin) ? <View style={{ gap: 8, paddingTop: 14 }}>
-        <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>Guardar «{firstLine((destination ?? origin)!.address)}» como:</Text>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Text style={[styles.small, { color: t.mutedForeground }]}>Guardar «{firstLine((destination ?? origin)!.address)}» como:</Text>
+        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
           {([['home', 'Casa', 'home'], ['work', 'Trabajo', 'briefcase'], ['favorite', 'Favorito', 'star']] as const).map(([kind, label, icon]) =>
             <Pressable key={kind} testID={`save-place-${kind}`} onPress={() => {
               const place = (destination ?? origin)!;
               void savePlace(userId, { kind, label: kind === 'favorite' ? firstLine(place.address) : label, address: place.address,
                 latitude: place.latitude, longitude: place.longitude }).then(result => { if (result.error) setLocalError(result.error); refreshLists(); });
-            }} style={[styles.chip, { backgroundColor: colors.secondary }]}>
-              <Feather name={icon} size={16} color={colors.foreground} /><Text style={[styles.chipText, { color: colors.foreground }]}>{label}</Text></Pressable>)}
+            }} style={[styles.chip, { borderColor: t.border, backgroundColor: t.surface }]}>
+              <Feather name={icon} size={14} color={t.foreground} /><Text style={[styles.chipText, { color: t.foreground }]}>{label}</Text></Pressable>)}
         </View></View> : null}
+    </View>) : null}
+    {overlay === 'payment' ? sheet('Paga con', <View>
+      <Pressable testID="passenger-payment-cash" accessibilityRole="radio" accessibilityState={{ checked: true }} onPress={() => setOverlay(null)}
+        style={[styles.listRow, { borderBottomColor: t.border }]}>
+        <View style={[styles.rowIcon, { backgroundColor: t.goodSoft }]}><MaterialCommunityIcons name="cash" size={20} color={t.good} /></View>
+        <View style={{ flex: 1 }}><Text style={[styles.h4, { color: t.foreground }]}>Efectivo</Text>
+          <Text style={[styles.small, { color: t.mutedForeground }]}>Le pagas al conductor al llegar.</Text></View>
+        <Feather name="check-circle" size={20} color={t.foreground} /></Pressable>
+      <Pressable testID="passenger-payment-add" accessibilityRole="button" onPress={() => setShowUpcoming(value => !value)} style={[styles.listRow, { borderBottomColor: t.border }]}>
+        <View style={[styles.rowIcon, { backgroundColor: t.signalSoft }]}><Feather name="plus" size={18} color={t.foreground} /></View>
+        <Text style={[styles.h4, { color: t.foreground, flex: 1 }]}>Agrega un método de pago</Text>
+        <Feather name={showUpcoming ? 'chevron-up' : 'chevron-down'} size={18} color={t.mutedForeground} /></Pressable>
+      {showUpcoming ? UPCOMING_PASSENGER_PAYMENT_METHODS.map(name => <View key={name} style={[styles.listRow, { borderBottomColor: t.border, opacity: .6 }]}>
+        <Feather name="credit-card" size={18} color={t.mutedForeground} />
+        <Text style={[styles.h4, { color: t.foreground, flex: 1 }]}>{name}</Text>
+        <Text style={[styles.small, { color: t.mutedForeground }]}>Próximamente</Text></View>) : null}
     </View>) : null}
   </>;
 
-  // ---------- Paga con ----------
-  if (overlay === 'payment') return <View testID="passenger-payment-screen" style={[styles.screen, { backgroundColor: colors.background, paddingTop: insets.top + 12 }]}>
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: bottomInset + 24, gap: 6 }}>
-      <Pressable accessibilityLabel="Cerrar" onPress={() => setOverlay(null)} hitSlop={10}><Feather name="x" size={28} color={colors.foreground} /></Pressable>
-      <Text accessibilityRole="header" style={[styles.bigTitle, { color: colors.foreground }]}>Paga con</Text>
-      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Métodos de pago</Text>
-      <Pressable testID="passenger-payment-cash" accessibilityRole="radio" accessibilityState={{ checked: true }} onPress={() => setOverlay(null)}
-        style={[styles.radioRow, { borderBottomColor: colors.border }]}>
-        <View style={[styles.cashIcon]}><MaterialCommunityIcons name="cash" size={26} color="#1B5E20" /></View>
-        <Text style={[styles.placeTitle, { color: colors.foreground, flex: 1 }]}>Efectivo</Text>
-        <Feather name="check-circle" size={24} color={colors.foreground} /></Pressable>
-      <Pressable testID="passenger-payment-add" accessibilityRole="button" onPress={() => setShowUpcoming(value => !value)} style={[styles.radioRow, { borderBottomColor: colors.border }]}>
-        <Feather name="plus" size={24} color={colors.foreground} />
-        <Text style={[styles.placeTitle, { color: colors.foreground, flex: 1 }]}>Agrega un método de pago</Text>
-        <Feather name={showUpcoming ? 'chevron-up' : 'chevron-down'} size={20} color={colors.mutedForeground} /></Pressable>
-      {showUpcoming ? UPCOMING_PASSENGER_PAYMENT_METHODS.map(name => <View key={name} style={[styles.radioRow, { borderBottomColor: colors.border, opacity: .6 }]}>
-        <Feather name="credit-card" size={22} color={colors.mutedForeground} />
-        <Text style={[styles.placeTitle, { color: colors.foreground, flex: 1, fontSize: 15 }]}>{name}</Text>
-        <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>Próximamente</Text></View>) : null}
-      <Text style={[styles.sectionTitle, { color: colors.foreground, marginTop: 18 }]}>Cupones</Text>
-      <View style={[styles.radioRow, { borderBottomColor: colors.border, opacity: .6 }]}>
-        <Feather name="tag" size={22} color={colors.mutedForeground} />
-        <Text style={[styles.placeTitle, { color: colors.foreground, flex: 1, fontSize: 15 }]}>Agregar código del cupón</Text>
-        <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>Próximamente</Text></View>
-    </ScrollView>
-  </View>;
-
-  // ---------- Fija el punto en el mapa ----------
-  if (pin) return <View testID="passenger-pin-screen" style={styles.screen}>
+  // ---------------------------------------------------- choose a point on the map
+  if (pin) return <View testID="passenger-pin-screen" style={{ flex: 1, backgroundColor: t.canvas }}>
     <View style={StyleSheet.absoluteFill}><LiveRideMap passengerLocation={null} driverLocation={null} pickupLocation={null}
       cameraBottomPadding={260} centerPicker={{ initial: pin.start, onCenterChange: point =>
         resolveCenter(point, (value, resolving) => setPin(current => current ? { ...current, point: value, resolving } : current)) }} /></View>
-    <Pressable testID="pin-back" accessibilityLabel="Volver" onPress={() => setPin(null)} style={[styles.roundButton, { top: insets.top + 12, left: 16, backgroundColor: colors.background }]}>
-      <Feather name="arrow-left" size={24} color={colors.foreground} /></Pressable>
-    <Pressable testID="pin-recenter" accessibilityLabel="Ir a mi ubicación" onPress={() => {
-      void home.retryLocation();
-      if (home.pickup) setPin(current => current ? { ...current, start: { latitude: home.pickup!.latitude + 1e-7 * Math.random(), longitude: home.pickup!.longitude } } : current);
-    }} style={[styles.roundButton, { bottom: bottomInset + 200, right: 16, backgroundColor: colors.background }]}>
-      <MaterialCommunityIcons name="crosshairs-gps" size={24} color={colors.foreground} /></Pressable>
-    <View style={[styles.bottomCard, { bottom: bottomInset, backgroundColor: colors.background }]}>
-      <View style={[styles.grip, { backgroundColor: colors.mutedForeground }]} />
-      <Text style={[styles.modalTitle, { color: colors.foreground, marginBottom: 2 }]}>{pin.field === 'origin' ? 'Fija el punto de recolección' : 'Fija el destino'}</Text>
-      <Text style={[styles.placeSub, { color: colors.mutedForeground, textAlign: 'center' }]}>Arrastra el mapa para mover el marcador</Text>
-      <View style={[styles.addressBox, { backgroundColor: colors.secondary }]}>
-        <View style={[styles.dot, { backgroundColor: colors.foreground }]} />
-        <Text numberOfLines={1} style={[styles.placeTitle, { color: colors.foreground, flex: 1 }]}>{pin.resolving ? 'Buscando la dirección…' : pin.point?.address ?? 'Mueve el mapa'}</Text>
-        {pin.resolving ? <ActivityIndicator color={colors.mutedForeground} /> : <Feather name="search" size={18} color={colors.mutedForeground} />}
+    <Pressable testID="pin-back" accessibilityLabel="Cancelar selección en el mapa" onPress={() => setPin(null)}
+      style={[styles.mapButton, { top: insets.top + 12, left: 16, backgroundColor: t.surface, borderColor: t.border }]}>
+      <Feather name="arrow-left" size={20} color={t.foreground} /></Pressable>
+    <View style={[styles.pinCard, { bottom: bottomInset, backgroundColor: t.surface, borderColor: t.border }]}>
+      <Text style={[styles.h3, { color: t.foreground }]}>{pin.field === 'origin' ? '¿Dónde te recogemos?' : 'Escoge tu destino en el mapa'}</Text>
+      <Text style={[styles.small, { color: t.mutedForeground }]}>Mueve el mapa para colocar el marcador.</Text>
+      <View style={[styles.addressBox, { borderColor: t.border }]}>
+        <View style={[styles.squareDot, { backgroundColor: t.signal }]} />
+        <Text numberOfLines={1} style={[styles.h4, { color: t.foreground, flex: 1 }]}>{pin.resolving ? 'Buscando la dirección…' : pin.point?.address ?? 'Mueve el mapa'}</Text>
+        {pin.resolving ? <ActivityIndicator color={t.mutedForeground} /> : null}
       </View>
-      <AppButton testID="pin-confirm" label={pin.field === 'origin' ? 'Confirmar punto de recolección' : 'Confirmar destino'}
+      <WButton testID="pin-confirm" label={pin.field === 'origin' ? 'Usar este punto de recogida' : 'Usar este destino'}
         disabled={pin.resolving || !pin.point} onPress={() => { const value = pin.point; const field = pin.field; setPin(null); if (value) choose(field, value); }} />
     </View>
   </View>;
 
-  // ---------- Planifica tu viaje ----------
-  if (stage === 'plan') {
-    const fieldInput = (field: Field) => {
-      const value = scoped ? (field === 'origin' ? draft.originQuery : draft.destinationQuery) : '';
-      return <View style={styles.fieldRow}>
-        <TextInput testID={field === 'origin' ? 'plan-origin' : 'plan-destination'} value={value} editable={!locked}
-          autoFocus={field === focus} onFocus={() => setFocus(field)} selectTextOnFocus
-          placeholder={field === 'origin' ? '¿Dónde te recogemos?' : '¿A dónde vas?'} placeholderTextColor={colors.mutedForeground}
-          onChangeText={text => { setFocus(field); dispatch(userId, { type: 'edit', field, text }); }}
-          style={[styles.fieldInput, { color: colors.foreground }]} />
-        {value ? <Pressable accessibilityLabel="Borrar" hitSlop={8} onPress={() => { setFocus(field); dispatch(userId, { type: 'edit', field, text: '' }); }}>
-          <Feather name="x-circle" size={20} color={colors.mutedForeground} /></Pressable> : null}
-      </View>;
-    };
-    const typing = query.trim().length >= 3 && !selectedForFocus;
-    return <View testID="passenger-plan-screen" style={[styles.screen, { backgroundColor: colors.background }]}>
-      <View style={[styles.planHeader, { paddingTop: insets.top + 10 }]}>
-        <Pressable testID="passenger-plan-back" accessibilityLabel="Volver" onPress={goBack} hitSlop={10}><Feather name="arrow-left" size={26} color={colors.foreground} /></Pressable>
-        <Text accessibilityRole="header" style={[styles.headerTitle, { color: colors.foreground }]}>Planifica tu viaje</Text>
-        <View style={{ width: 26 }} />
+  // --------------------------------------------------------------- main screen
+  const mapHeight = Math.round(Math.min(320, height * .36));
+  const cars = SUPPORTED_PASSENGER_CATEGORIES;
+  return <View testID="passenger-home-screen" style={{ flex: 1, backgroundColor: t.surface }}>
+    <View style={{ paddingTop: insets.top, backgroundColor: t.surface }}>
+      <BrandHeader initial={profile.full_name ?? undefined} onAvatar={() => router.push('/(root)/(tabs)/profile')} />
+    </View>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: bottomInset + 24 }}>
+      <View style={{ height: mapHeight }}>
+        <LiveRideMap passengerLocation={null} driverLocation={null} pickupLocation={origin} route={road.route}
+          routePoints={origin && destination ? { origin, destination } : null} nearbyCars={nearby} cameraBottomPadding={24} />
+        <Pressable testID="map-locate" accessibilityLabel="Centrar en mi ubicación" onPress={() => void home.retryLocation()}
+          style={[styles.mapButton, { top: 14, right: 14, backgroundColor: t.surface, borderColor: t.border }]}>
+          <MaterialCommunityIcons name="crosshairs-gps" size={20} color={t.foreground} /></Pressable>
+        <Pressable testID="map-pick" accessibilityLabel="Escoger destino en el mapa" onPress={() => openPin('destination')}
+          style={[styles.mapButton, { top: 66, right: 14, backgroundColor: t.surface, borderColor: t.border }]}>
+          <Feather name="map" size={18} color={t.foreground} /></Pressable>
       </View>
-      <View style={styles.chipRow}>
-        {chip('plan-when', when.mode === 'now' ? 'clock' : 'calendar', whenLabel, () => { setAfterSchedule('plan'); setOverlay('when'); }, when.mode === 'later')}
-        {chip('plan-rider', 'user', riderLabel, () => { setRiderDraft({ mode: rider ? 'other' : 'me', name: rider?.name ?? '', phone: rider?.phone ?? '' }); setOverlay('rider'); }, !!rider)}
-      </View>
-      <View style={[styles.routeBox, { borderColor: colors.foreground }]}>
-        <View style={styles.routeRail}>
-          <View style={[styles.railDot, { borderColor: colors.foreground }]} /><View style={[styles.railLine, { backgroundColor: colors.foreground }]} />
-          <View style={[styles.railSquare, { backgroundColor: colors.foreground }]} />
-        </View>
-        <View style={{ flex: 1 }}>{fieldInput('origin')}<View style={[styles.divider, { backgroundColor: colors.border }]} />{fieldInput('destination')}</View>
-      </View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: bottomInset + 24 }}>
-        <View style={{ paddingHorizontal: 20 }}>{notices}</View>
-        {typing ? <>
-          {searching ? <ActivityIndicator style={{ marginTop: 16 }} color={colors.mutedForeground} /> : null}
-          {results.map((item, index) => placeRow(`search-result-${index}`, 'map-pin', firstLine(item.address), rest(item.address), () => choose(focus, item),
-            here ? distanceLabel(km(here, item)) : undefined))}
-          {searchError ? <Text style={[styles.placeSub, { color: colors.mutedForeground, paddingHorizontal: 20, paddingTop: 12 }]}>{searchError}</Text> : null}
-        </> : <>
-          {focus === 'origin' && home.pickup ? placeRow('use-current-location', 'navigation', 'Ubicación actual', home.pickup.address, () => choose('origin', home.pickup!)) : null}
-          {focus === 'origin' && !home.pickup ? placeRow('find-current-location', 'navigation', 'Usar mi ubicación actual', home.locationMessage || 'Activa la ubicación del teléfono', () => void home.retryLocation()) : null}
-          {saved.filter(place => place.kind !== 'favorite').map(place => placeRow(`saved-${place.kind}`, place.kind === 'home' ? 'home' : 'briefcase', place.label, place.address, () => choose(focus, place)))}
-          {recent.map((item, index) => placeRow(`recent-${index}`, 'clock', firstLine(item.address), rest(item.address), () => choose(focus, item),
-            here ? distanceLabel(km(here, item)) : undefined))}
-        </>}
-        {placeRow('plan-set-on-map', 'map-pin', 'Establece la ubicación en el mapa', '', () => openPin(focus))}
-        {placeRow('plan-saved-places', 'star', 'Ubicaciones guardadas', saved.length ? `${saved.length} guardada(s)` : 'Casa, Trabajo y favoritos', () => setOverlay('saved'))}
-      </ScrollView>
-      {overlays}
-    </View>;
-  }
 
-  // ---------- Elige un viaje / Confirma el punto de partida ----------
-  if (stage === 'review' || stage === 'confirm') {
-    const confirming = stage === 'confirm';
-    const sheetFraction = expanded ? .85 : .5;
-    const mapPadding = Math.round((height - bottomInset) * sheetFraction) + bottomInset;
-    const price = priceFor(categoryVehicleType(draft.categoryId));
-    const bookingLater = when.mode === 'later';
-    return <View testID={confirming ? 'passenger-confirm-screen' : 'passenger-review-screen'} style={styles.screen}>
-      <View style={StyleSheet.absoluteFill}>
-        {confirming
-          ? <LiveRideMap passengerLocation={null} driverLocation={null} pickupLocation={null} cameraBottomPadding={300}
-              centerPicker={origin ? { initial: origin, onCenterChange: point => {
-                if (origin && km(point, origin) < 0.012) { setConfirmPoint(null); setConfirmResolving(false); return; }
-                resolveCenter(point, (value, resolving) => { setConfirmPoint(value); setConfirmResolving(resolving); });
-              } } : null} />
-          : <LiveRideMap passengerLocation={null} driverLocation={null} pickupLocation={origin} route={road.route}
-              routePoints={origin && destination ? { origin, destination } : null} nearbyCars={nearby} cameraBottomPadding={mapPadding} />}
-      </View>
-      <Pressable testID="passenger-review-back" accessibilityLabel="Volver" onPress={goBack}
-        style={[styles.roundButton, { top: insets.top + 12, left: 16, backgroundColor: colors.background }]}>
-        <Feather name="arrow-left" size={24} color={colors.foreground} /></Pressable>
-      {!confirming ? <Pressable testID="passenger-edit-addresses" onPress={() => go('plan')}
-        style={[styles.routePill, { top: insets.top + 12, backgroundColor: colors.background }]}>
-        <Text numberOfLines={1} style={[styles.placeSub, { color: colors.mutedForeground }]}>● {origin ? firstLine(origin.address) : 'Recogida'}</Text>
-        <Text numberOfLines={1} style={[styles.placeTitle, { color: colors.foreground }]}>{destination ? firstLine(destination.address) : 'Destino'}</Text>
-      </Pressable> : <View style={[styles.routePill, { top: insets.top + 12, backgroundColor: colors.foreground }]}>
-        <Text numberOfLines={1} style={[styles.placeTitle, { color: colors.background }]}>Inicio de viaje en {firstLine((confirmPoint ?? origin)?.address ?? '')}</Text>
-      </View>}
-      {confirming ? <View style={[styles.bottomCard, { bottom: bottomInset, backgroundColor: colors.background }]}>
-        <View style={[styles.grip, { backgroundColor: colors.mutedForeground }]} />
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Text accessibilityRole="header" style={[styles.modalTitle, { color: colors.foreground, flex: 1 }]}>Confirma el punto de partida</Text>
-          <Pressable testID="confirm-search" accessibilityLabel="Buscar otra dirección" onPress={() => { setFocus('origin'); go('plan'); }} hitSlop={10}>
-            <Feather name="search" size={22} color={colors.foreground} /></Pressable>
-        </View>
-        <View style={[styles.selectedCard, { borderColor: colors.foreground }]}>
-          <Text numberOfLines={1} style={[styles.placeTitle, { color: colors.foreground }]}>{confirmResolving ? 'Buscando la dirección…' : firstLine((confirmPoint ?? origin)?.address ?? '')}</Text>
-          <Text numberOfLines={1} style={[styles.placeSub, { color: colors.mutedForeground }]}>{confirmPoint ? `Cerca de ${firstLine(origin?.address ?? '')}` : rest(origin?.address ?? '') || 'Arrastra el mapa si el punto exacto es otro'}</Text>
-        </View>
-        {notices}
-        <AppButton testID="passenger-confirm-trip" label={bookingLater ? `Reservar ${category.name}` : draft.uncertain ? 'Comprobar solicitud' : 'Confirma el inicio de viaje'}
-          loading={draft.submitting || home.actionLoading || (!!confirmPoint && road.status === 'loading')}
-          disabled={confirmResolving || (!bookingLater && !home.tripLoadReady) || road.status !== 'ready'}
-          onPress={() => {
-            if (confirmPoint) { choose('origin', confirmPoint); setConfirmPoint(null); dispatch(userId, { type: 'stage', stage: 'confirm' }); return; }
-            void submit();
-          }} />
-        {confirmPoint ? <Text style={[styles.placeSub, { color: colors.mutedForeground, textAlign: 'center' }]}>Toca para usar este punto; volveremos a calcular el precio.</Text> : null}
-      </View> : <PassengerRideSheet expanded={expanded} onExpandedChange={setExpanded} bottomInset={bottomInset}
-        title={bookingLater ? 'Reservar un viaje' : 'Elige un viaje'}
-        footer={<View style={{ gap: 10 }}>
-          <Pressable testID="passenger-open-payment" accessibilityRole="button" onPress={() => setOverlay('payment')} style={styles.paymentRow}>
-            <View style={styles.cashIcon}><MaterialCommunityIcons name="cash" size={24} color="#1B5E20" /></View>
-            <Text style={[styles.placeTitle, { color: colors.foreground, flex: 1 }]}>Efectivo</Text>
-            <Feather name="chevron-right" size={22} color={colors.foreground} /></Pressable>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ flex: 1 }}><AppButton testID="passenger-choose-ride" label={`${bookingLater ? 'Reservar' : 'Elegir'} ${category.name}`}
-              disabled={road.status !== 'ready' || locked && !draft.uncertain}
-              onPress={() => { setConfirmPoint(null); go('confirm'); }} /></View>
-            <Pressable testID="passenger-schedule" accessibilityLabel="Reservar para más tarde" onPress={() => { setAfterSchedule('review'); setScheduleDay(0); setScheduleTime(null); setOverlay('schedule'); }}
-              style={[styles.calendarButton, { backgroundColor: colors.secondary }]}><Feather name="calendar" size={24} color={colors.foreground} /></Pressable>
+      <View style={styles.panel}>
+        <Eyebrow>Un poco menos de planificar. Mucho más de andar.</Eyebrow>
+        <Text accessibilityRole="header" style={[styles.h1, { color: t.foreground }]}>¿Pa’ dónde{'\n'}vamos hoy?</Text>
+        <Text style={[styles.lead, { color: t.mutedForeground }]}>Tu isla. Tus planes. Tu viaje.</Text>
+
+        <WCard style={{ padding: 0, gap: 0 }}>
+          <Pressable testID="passenger-pickup-field" accessibilityRole="button" onPress={() => openSearch('origin')} style={styles.field}>
+            <View style={[styles.ringDot, { borderColor: t.signal }]} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.small, { color: t.mutedForeground }]}>Recogida</Text>
+              <Text numberOfLines={1} style={[styles.fieldValue, { color: origin ? t.foreground : t.mutedForeground }]}>
+                {origin ? firstLine(origin.address) : home.locationMessage || 'Buscando tu ubicación…'}</Text>
+            </View>
+            <Pressable testID="use-current-location" accessibilityLabel="Usar mi ubicación" hitSlop={10}
+              onPress={() => home.pickup ? choose('origin', home.pickup) : void home.retryLocation()}>
+              <MaterialCommunityIcons name="crosshairs-gps" size={20} color={t.mutedForeground} /></Pressable>
+          </Pressable>
+          <View style={[styles.divider, { backgroundColor: t.border }]} />
+          <Pressable testID="passenger-start-plan" accessibilityRole="button" onPress={() => openSearch('destination')} style={styles.field}>
+            <View style={[styles.squareDot, { backgroundColor: t.signal }]} />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.small, { color: t.mutedForeground }]}>Destino</Text>
+              <Text numberOfLines={1} style={[styles.fieldValue, { color: destination ? t.foreground : t.mutedForeground }]}>
+                {destination ? firstLine(destination.address) : '¿A dónde?'}</Text>
+            </View>
+            <Feather name="arrow-up-right" size={20} color={t.mutedForeground} />
+          </Pressable>
+        </WCard>
+
+        <View style={styles.between}>
+          <View style={{ flexDirection: 'row', gap: 8, flex: 1, flexWrap: 'wrap' }}>
+            {([['home', 'Casa', 'home'], ['work', 'Trabajo', 'briefcase']] as const).map(([kind, label, icon]) => {
+              const place = saved.find(item => item.kind === kind);
+              return <Pressable key={kind} testID={`saved-${kind}`} onPress={() => place ? choose('destination', place) : setOverlay('saved')}
+                style={[styles.chip, { borderColor: t.border, backgroundColor: t.surface }]}>
+                <Feather name={icon} size={14} color={t.foreground} /><Text style={[styles.chipText, { color: t.foreground }]}>{label}</Text></Pressable>;
+            })}
           </View>
-        </View>}>
-        {road.status === 'loading' ? <Text style={[styles.placeSub, { color: colors.mutedForeground, textAlign: 'center' }]}>Calculando la ruta…</Text> : null}
-        {road.status !== 'loading' && road.status !== 'ready' && road.message ? <View style={{ gap: 8 }}>
-          <Text style={[styles.error, { color: colors.destructive }]}>{road.message}</Text>
-          <AppButton label="Reintentar" variant="secondary" onPress={road.retry} /></View> : null}
-        {SUPPORTED_PASSENGER_CATEGORIES.map(item => {
+          <Pressable testID="plan-rider" accessibilityLabel="Quién viaja" hitSlop={8} onPress={() => {
+            setRiderDraft({ mode: rider ? 'other' : 'me', name: rider?.name ?? '', phone: rider?.phone ?? '' }); setOverlay('rider'); }}>
+            <Feather name={rider ? 'user-check' : 'user'} size={20} color={t.foreground} /></Pressable>
+          <Pressable testID="plan-set-on-map" accessibilityLabel="Escoger en el mapa" hitSlop={8} onPress={() => openPin('destination')}>
+            <Feather name="map" size={20} color={t.foreground} /></Pressable>
+        </View>
+        {rider ? <Text style={[styles.small, { color: t.mutedForeground }]}>Viaja: {rider.name} · {rider.phone}</Text> : null}
+
+        <View style={[styles.between, { marginTop: 8 }]}>
+          <Text style={[styles.h2, { color: t.foreground }]}>Tu viaje, a tu manera</Text>
+          <Pressable testID="plan-when" onPress={() => setOverlay('when')} style={styles.inline} hitSlop={8}>
+            <Feather name={bookingLater ? 'calendar' : 'clock'} size={15} color={t.mutedForeground} />
+            <Text style={[styles.small, { color: t.mutedForeground }]}>{bookingLater ? `${dayLabel(when.at)} ${clock(when.at)}` : 'Viajar ahora'}</Text>
+          </Pressable>
+        </View>
+
+        {cars.map(item => {
           const selected = item.id === draft.categoryId;
           const cents = priceFor(item.vehicleType);
-          const startAt = bookingLater ? when.at : new Date(Date.now() + (pickupMinutes ?? 0) * 60_000);
-          const eta = bookingLater ? `Hora de inicio: ${dayLabel(when.at)} ${clock(when.at)}`
-            : pickupMinutes != null && tripMinutes != null ? `${clock(new Date(startAt.getTime() + tripMinutes * 60_000))} · ${pickupMinutes} min`
-            : 'Te buscamos el conductor más cercano';
+          const minimum = minimumFor(item.vehicleType);
           return <Pressable key={item.id} testID={`passenger-category-${item.id}`} accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: locked }}
             disabled={locked} onPress={() => dispatch(userId, { type: 'category', id: item.id })}
-            style={[styles.category, { borderColor: selected ? colors.foreground : 'transparent' }]}>
-            <MaterialCommunityIcons name={item.id === 'xl' ? 'van-passenger' : 'car-side'} size={52} color={colors.foreground} />
-            <View style={{ flex: 1, gap: 3 }}>
-              <Text style={[styles.categoryName, { color: colors.foreground }]}>{item.name}  <Feather name="user" size={15} color={colors.foreground} />{item.seats}</Text>
-              <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>{eta}</Text>
-              {item.id === 'xl' ? <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>{item.detail}</Text>
-                : selected && !bookingLater && pickupMinutes != null ? <View style={[styles.badge, { backgroundColor: '#2E5BBA' }]}><Feather name="zap" size={13} color="#FFFFFF" /><Text style={styles.badgeText}>Más rápido</Text></View> : null}
+            style={[styles.option, { borderColor: selected ? t.signal : t.border, backgroundColor: selected ? t.signalSoft : t.surface, borderWidth: selected ? 1.5 : 1 }]}>
+            <Image source={CAR_IMAGES[item.id as 'sedan' | 'xl']} style={styles.car} resizeMode="contain" accessibilityIgnoresInvertColors />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={[styles.h4, { color: t.foreground }]}>{item.name}  <Feather name="user" size={12} color={t.mutedForeground} />
+                <Text style={[styles.small, { color: t.mutedForeground }]}>{item.seats}</Text></Text>
+              <Text style={[styles.small, { color: t.mutedForeground }]}>{TAGLINES[item.id]}</Text>
+              {selected && pickupMinutes != null && !bookingLater ? <Text style={[styles.small, { color: t.foreground }]}>Conductor a {pickupMinutes} min</Text> : null}
             </View>
-            <Text testID={selected ? 'passenger-quote-total' : undefined} style={[styles.price, { color: colors.foreground }]}>{cents != null ? formatUsd(cents) : '—'}</Text>
+            <View style={{ alignItems: 'flex-end', gap: 6 }}>
+              <Text testID={selected ? 'passenger-quote-total' : undefined} style={[styles.price, { color: t.foreground }]}>
+                {cents != null ? formatUsd(cents) : minimum != null ? `Desde ${formatUsd(minimum)}` : '—'}</Text>
+              <Feather name={selected ? 'check-circle' : 'circle'} size={18} color={selected ? t.foreground : t.mutedForeground} />
+            </View>
           </Pressable>;
         })}
-        {rider ? <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>Viaja: {rider.name} · {rider.phone}</Text> : null}
-        <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>Precio fijo antes de pedir. Si el conductor espera más de 1:50 min al llegar, se cobra $1 por minuto. Si nadie acepta en 5 minutos, la solicitud se cancela sola sin cargo.</Text>
-        {!pickupMinutes && !bookingLater ? <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>Ahora mismo no vemos conductores cerca, pero puedes pedir igual: avisamos a los que se conecten.</Text> : null}
-        {draft.uncertain ? <Text style={[styles.placeSub, { color: colors.foreground }]}>La respuesta quedó pendiente. Conservamos los mismos datos: reintenta para comprobar esta solicitud sin duplicarla.</Text> : null}
-        {notices}
-        {price == null && road.status === 'ready' ? <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>Cargando precios…</Text> : null}
-      </PassengerRideSheet>}
-      {overlays}
-    </View>;
-  }
 
-  // ---------- Inicio (como Uber) ----------
-  const firstName = profile.full_name?.trim().split(' ')[0] || 'de nuevo';
-  return <View testID="passenger-home-screen" style={[styles.screen, { backgroundColor: colors.background }]}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: insets.top + 14, paddingBottom: bottomInset + 24, paddingHorizontal: 20, gap: 18 }}>
-      <View style={styles.homeTop}>
-        <Pressable testID="passenger-home-location" onPress={() => startPlan('origin')} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-          <View style={[styles.blueDot]} />
-          <Text numberOfLines={1} style={[styles.placeTitle, { color: colors.foreground, flexShrink: 1 }]}>{home.pickup ? firstLine(home.pickup.address) : 'Buscando tu ubicación…'}</Text>
-          <Feather name="chevron-down" size={18} color={colors.foreground} /></Pressable>
-        <Pressable accessibilityLabel="Cerrar sesión" onPress={() => { activate(null); onSignOut(); }} hitSlop={10}>
-          <Feather name="log-out" size={20} color={colors.mutedForeground} /></Pressable>
-      </View>
-      <Text style={[styles.bigTitle, { color: colors.foreground }]}>Hola, {firstName}</Text>
-      <Pressable testID="passenger-start-plan" accessibilityRole="button" onPress={() => startPlan()} style={[styles.searchPill, { backgroundColor: colors.secondary }]}>
-        <Feather name="search" size={26} color={colors.foreground} />
-        <Text style={[styles.searchText, { color: colors.foreground }]}>{scoped && draft.uncertain ? 'Revisar solicitud pendiente' : '¿A dónde vas?'}</Text>
-        <Pressable testID="passenger-later" accessibilityRole="button" onPress={() => { setAfterSchedule('plan'); setScheduleDay(0); setScheduleTime(null); setOverlay('schedule'); }}
-          style={[styles.laterButton, { backgroundColor: colors.background }]}>
-          <Feather name="calendar" size={18} color={colors.foreground} /><Text style={[styles.chipText, { color: colors.foreground }]}>Más tarde</Text></Pressable>
-      </Pressable>
-      {notices}
-      {home.loading ? <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>Cargando tus viajes…</Text> : null}
-      {!home.tripLoadReady && !home.loading ? <AppButton label="Reintentar conexión" variant="secondary" onPress={home.retry} /> : null}
-      {recent.length ? <View style={[styles.recentCard, { borderColor: colors.border }]}>
-        {recent.slice(0, 2).map((item, index) => <Pressable key={item.address} testID={`home-recent-${index}`} onPress={() => { activate(userId); setFocus('destination'); choose('destination', item); if (!usePassengerTripPlan.getState().draft.origin) go('plan'); }}
-          style={[styles.recentRow, index === 0 && recent.length > 1 ? { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border } : null]}>
-          <View style={[styles.recentIcon, { backgroundColor: colors.secondary }]}><Feather name="clock" size={20} color={colors.foreground} /></View>
-          <View style={{ flex: 1 }}><Text numberOfLines={1} style={[styles.placeTitle, { color: colors.foreground }]}>{firstLine(item.address)}</Text>
-            <Text numberOfLines={1} style={[styles.placeSub, { color: colors.mutedForeground }]}>{rest(item.address)}</Text></View>
-          <Feather name="chevron-right" size={20} color={colors.mutedForeground} /></Pressable>)}
-      </View> : null}
-      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Para ti</Text>
-      <View style={styles.tiles}>
-        {([
-          ['tile-ride', 'car-side', 'Viaje', () => { dispatch(userId, { type: 'category', id: 'sedan' }); startPlan(); }],
-          ['tile-reserve', 'calendar-clock', 'Reserva', () => { setAfterSchedule('plan'); setScheduleDay(0); setScheduleTime(null); setOverlay('schedule'); }],
-          ['tile-xl', 'van-passenger', 'XL (6)', () => { dispatch(userId, { type: 'category', id: 'xl' }); startPlan(); }],
-        ] as const).map(([id, icon, label, onPress]) => <Pressable key={id} testID={id} onPress={onPress} style={styles.tile}>
-          <View style={[styles.tileCircle, { backgroundColor: colors.secondary }]}><MaterialCommunityIcons name={icon} size={40} color={colors.foreground} /></View>
-          <Text style={[styles.placeTitle, { color: colors.foreground, textAlign: 'center' }]}>{label}</Text></Pressable>)}
-      </View>
-      {reservations.length ? <View style={{ gap: 8 }}>
-        <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Tus reservas</Text>
-        {reservations.map(item => <View key={item.id} testID={`reservation-${item.id}`} style={[styles.reservation, { borderColor: colors.border }]}>
-          <Feather name="calendar" size={20} color={colors.foreground} />
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.placeTitle, { color: colors.foreground }]}>{dayLabel(new Date(item.scheduled_for))} · {clock(new Date(item.scheduled_for))}</Text>
-            <Text numberOfLines={1} style={[styles.placeSub, { color: colors.mutedForeground }]}>{firstLine(item.pickup_address)} → {firstLine(item.dropoff_address)}</Text>
-            <Text style={[styles.placeSub, { color: colors.mutedForeground }]}>{item.requested_vehicle_type === 'suv' ? 'Pa’Hora XL' : 'Pa’Hora'}{item.fare_estimate != null ? ` · ${formatUsd(Math.round(Number(item.fare_estimate) * 100))}` : ''}{item.rider_name ? ` · Para ${item.rider_name}` : ''}</Text>
+        {road.status === 'loading' ? <Text style={[styles.small, { color: t.mutedForeground }]}>Buscando tu ruta…</Text> : null}
+        {road.status !== 'loading' && road.status !== 'ready' && road.message && destination ? <View style={{ gap: 8 }}>
+          <Text style={[styles.small, { color: t.destructive }]}>{road.message}</Text>
+          <WButton variant="outline" label="Reintentar" onPress={road.retry} /></View> : null}
+        {tripKm != null && tripMinutes != null ? <View style={[styles.routeStrip, { backgroundColor: t.signalSoft }]}>
+          <View style={styles.inline}>
+            <Feather name="git-commit" size={15} color={t.foreground} /><Text style={[styles.h4, { color: t.foreground }]}>{tripKm.toFixed(1)} km</Text>
+            <Feather name="clock" size={15} color={t.foreground} style={{ marginLeft: 10 }} /><Text style={[styles.h4, { color: t.foreground }]}>{tripMinutes} min de viaje</Text>
           </View>
-          <Pressable testID={`reservation-cancel-${item.id}`} onPress={() => void cancelScheduledRide(item.id).then(result => { if (result.error) setLocalError(result.error); refreshLists(); })}
-            style={[styles.cancelChip, { borderColor: colors.border }]}><Text style={[styles.placeSub, { color: colors.foreground }]}>Cancelar</Text></Pressable>
-        </View>)}
-      </View> : null}
-      <View style={[styles.safety, { backgroundColor: colors.secondary }]}>
-        <Feather name="shield" size={22} color={colors.primary} />
-        <Text style={[styles.placeSub, { color: colors.foreground, flex: 1 }]}>Cada viaje tiene PIN, precio fijo y chat con tu conductor. Comparte tu viaje desde el botón Seguridad.</Text>
+          <Text style={[styles.small, { color: t.mutedForeground }]}>Ruta estimada · No es navegación paso a paso</Text>
+        </View> : null}
+
+        <Pressable testID="passenger-open-payment" accessibilityRole="button" onPress={() => setOverlay('payment')} style={[styles.payRow, { borderColor: t.border }]}>
+          <MaterialCommunityIcons name="cash" size={20} color={t.good} />
+          <Text style={[styles.h4, { color: t.foreground, flex: 1 }]}>Efectivo</Text>
+          <Feather name="chevron-right" size={18} color={t.mutedForeground} />
+        </Pressable>
+
+        {localNotice ? <Pressable testID="passenger-local-notice" onPress={() => setLocalNotice('')} style={[styles.notice, { backgroundColor: t.signalSoft }]}>
+          <Feather name="info" size={16} color={t.foreground} /><Text style={[styles.small, { color: t.foreground, flex: 1 }]}>{localNotice}</Text></Pressable> : null}
+        {home.notice ? <Pressable testID="passenger-request-expired" accessibilityRole="button" onPress={home.clearNotice} style={[styles.notice, { backgroundColor: t.signalSoft }]}>
+          <Feather name="info" size={16} color={t.foreground} />
+          <Text accessibilityLiveRegion="polite" style={[styles.small, { color: t.foreground, flex: 1 }]}>{home.notice}</Text></Pressable> : null}
+        {error ? <Text selectable accessibilityLiveRegion="polite" style={[styles.small, { color: t.destructive }]}>{error}</Text> : null}
+        {draft.uncertain ? <Text style={[styles.small, { color: t.foreground }]}>La respuesta quedó pendiente. Conservamos los mismos datos: reintenta para comprobar esta solicitud sin duplicarla.</Text> : null}
+
+        <WButton testID={reviewing || draft.uncertain ? 'passenger-confirm-trip' : 'passenger-find-ride'} icon="arrow-right"
+          label={!destination ? 'Buscar viaje' : bookingLater ? (reviewing ? `Reservar ${category.name}` : 'Buscar viaje')
+            : draft.uncertain ? 'Comprobar solicitud' : reviewing ? `Pedir ${category.name}` : 'Buscar viaje'}
+          loading={draft.submitting || home.actionLoading}
+          disabled={!!destination && !!origin && (road.status !== 'ready' || (reviewing && !bookingLater && !home.tripLoadReady))}
+          onPress={primary} style={{ marginTop: 4 }} />
+        <View style={[styles.inline, { justifyContent: 'center' }]}>
+          <Feather name="lock" size={13} color={t.mutedForeground} />
+          <Text style={[styles.small, { color: t.mutedForeground }]}>
+            {reviewing && price != null ? `Estimado original ${formatUsd(price)} · Pago en efectivo` : 'Revisa tu estimado antes de pedir'}</Text>
+        </View>
+        {reviewing ? <Text style={[styles.small, { color: t.mutedForeground, textAlign: 'center' }]}>
+          Precio fijo antes de pedir. Si el conductor espera más de 1:50 min al llegar, se cobra $1 por minuto. Si nadie acepta en 5 minutos, la solicitud se cancela sola sin cargo.</Text> : null}
+        {!home.tripLoadReady && !home.loading ? <WButton variant="outline" label="Reintentar conexión" onPress={home.retry} /> : null}
+
+        {reservations.length ? <View style={{ gap: 8, marginTop: 8 }}>
+          <Text style={[styles.h2, { color: t.foreground }]}>Tus reservas</Text>
+          {reservations.map(item => <WCard key={item.id} testID={`reservation-${item.id}`} style={{ gap: 6, padding: 16 }}>
+            <View style={styles.between}>
+              <Text style={[styles.h4, { color: t.foreground }]}>{dayLabel(new Date(item.scheduled_for))} · {clock(new Date(item.scheduled_for))}</Text>
+              <Pressable testID={`reservation-cancel-${item.id}`} onPress={() => void cancelScheduledRide(item.id).then(result => { if (result.error) setLocalError(result.error); refreshLists(); })}>
+                <Text style={[styles.chipText, { color: t.foreground }]}>Cancelar</Text></Pressable>
+            </View>
+            <StopConnector pickup={firstLine(item.pickup_address)} dropoff={firstLine(item.dropoff_address)} pickupLabel={null} dropoffLabel={null} compact />
+            <Text style={[styles.small, { color: t.mutedForeground }]}>{item.requested_vehicle_type === 'suv' ? 'Pa’Hora XL' : 'Pa’Hora'}{item.fare_estimate != null ? ` · ${formatUsd(Math.round(Number(item.fare_estimate) * 100))}` : ''}{item.rider_name ? ` · Para ${item.rider_name}` : ''}</Text>
+          </WCard>)}
+        </View> : null}
+
+        <View style={[styles.promo, { backgroundColor: t.signalSoft }]}>
+          <View style={[styles.rowIcon, { backgroundColor: t.surface }]}><Feather name="feather" size={18} color={t.foreground} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.h4, { color: t.foreground }]}>Buenos viajes. Mejores días.</Text>
+            <Text style={[styles.small, { color: t.mutedForeground }]}>Viajes con cariño, de la primera milla a la última.</Text>
+          </View>
+        </View>
+        <Pressable onPress={() => { activate(null); onSignOut(); }} style={{ alignSelf: 'center', paddingVertical: 8 }}>
+          <Text style={[styles.small, { color: t.mutedForeground }]}>Cerrar sesión</Text></Pressable>
       </View>
     </ScrollView>
+
+    {/* "¿Pa’ dónde vas?" search card */}
+    <Modal transparent animationType="fade" visible={!!search} onRequestClose={() => setSearch(null)}>
+      <View style={[styles.center, { justifyContent: 'flex-start', paddingTop: insets.top + 60 }]}>
+        <View testID="passenger-plan-screen" style={[styles.dialog, { backgroundColor: t.surface, maxHeight: height * .8 }]}>
+          <View style={styles.between}>
+            <Text accessibilityRole="header" style={[styles.h3, { color: t.foreground, flex: 1 }]}>{search === 'origin' ? '¿Dónde te recogemos?' : '¿Pa’ dónde vas?'}</Text>
+            <Pressable testID="passenger-plan-back" accessibilityLabel="Cerrar búsqueda" hitSlop={10} onPress={() => setSearch(null)}><Feather name="x" size={22} color={t.foreground} /></Pressable>
+          </View>
+          <View style={[styles.searchBox, { borderColor: t.signal }]}>
+            <Feather name="search" size={18} color={t.foreground} />
+            <TextInput testID={search === 'origin' ? 'plan-origin' : 'plan-destination'} autoFocus value={searchText} onChangeText={setSearchText}
+              placeholder="Busca un lugar o dirección" placeholderTextColor={t.mutedForeground} style={[styles.searchInput, { color: t.foreground }]} />
+            {searchText ? <Pressable accessibilityLabel="Borrar" hitSlop={8} onPress={() => setSearchText('')}><Feather name="x-circle" size={18} color={t.mutedForeground} /></Pressable> : null}
+          </View>
+          <Pressable testID="search-pick-on-map" onPress={() => search && openPin(search)} style={styles.inline}>
+            <Feather name="map" size={16} color={t.foreground} /><Text style={[styles.chipText, { color: t.foreground }]}>Escoge un punto en el mapa</Text></Pressable>
+          <View style={[styles.divider, { backgroundColor: t.border }]} />
+          <ScrollView keyboardShouldPersistTaps="handled">
+            {searchText.trim().length >= 3 ? <>
+              {searching ? <ActivityIndicator style={{ marginTop: 12 }} color={t.mutedForeground} /> : null}
+              {results.map((item, index) => <PlaceRow key={`r${index}`} testID={`search-result-${index}`} icon="map-pin" title={firstLine(item.address)} subtitle={rest(item.address)}
+                meta={here ? `${km(here, item).toFixed(1)} km` : undefined} onPress={() => search && choose(search, item)} />)}
+              {searchError ? <Text style={[styles.small, { color: t.mutedForeground, paddingTop: 10 }]}>{searchError}</Text> : null}
+            </> : <>
+              {search === 'origin' ? <PlaceRow testID="search-use-location" icon="navigation" title="Usar mi ubicación"
+                subtitle={home.pickup?.address ?? (home.locationMessage || 'Te pediremos permiso de ubicación')}
+                onPress={() => home.pickup ? choose('origin', home.pickup) : void home.retryLocation()} /> : null}
+              {saved.filter(place => place.kind !== 'favorite').map(place => <PlaceRow key={place.id} testID={`search-saved-${place.kind}`} icon={place.kind === 'home' ? 'home' : 'briefcase'}
+                title={place.label} subtitle={place.address} onPress={() => search && choose(search, place)} />)}
+              {recent.length ? <Text style={[styles.section, { color: t.mutedForeground }]}>RECIENTES</Text> : null}
+              {recent.map((item, index) => <PlaceRow key={`h${index}`} testID={`recent-${index}`} icon="clock" title={firstLine(item.address)} subtitle={rest(item.address)}
+                onPress={() => search && choose(search, item)} />)}
+              <Text style={[styles.section, { color: t.mutedForeground }]}>POPULARES EN PUERTO RICO</Text>
+              {POPULAR.map((item, index) => <PlaceRow key={item.title} testID={`popular-${index}`} icon={item.icon} title={item.title} subtitle={item.subtitle}
+                onPress={() => search && choose(search, item)} />)}
+            </>}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
     {overlays}
   </View>;
 }
 
+function PlaceRow({ icon, title, subtitle, meta, onPress, testID }: {
+  icon: keyof typeof Feather.glyphMap; title: string; subtitle?: string; meta?: string; onPress: () => void; testID?: string;
+}) {
+  const t = useWayrideTheme();
+  return <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.listRow, { borderBottomColor: 'transparent', backgroundColor: pressed ? t.signalSoft : 'transparent' }]}>
+    <View style={[styles.rowIcon, { backgroundColor: t.signalSoft }]}><Feather name={icon} size={17} color={t.foreground} /></View>
+    <View style={{ flex: 1 }}>
+      <Text numberOfLines={1} style={[styles.h4, { color: t.foreground }]}>{title}</Text>
+      {subtitle ? <Text numberOfLines={1} style={[styles.small, { color: t.mutedForeground }]}>{subtitle}</Text> : null}
+    </View>
+    {meta ? <Text style={[styles.small, { color: t.mutedForeground }]}>{meta}</Text> : <Feather name="arrow-up-left" size={16} color={t.mutedForeground} />}
+  </Pressable>;
+}
+
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  notice: { flexDirection: 'row', gap: 10, alignItems: 'center', borderWidth: 1, borderRadius: 14, padding: 12, marginTop: 8 },
-  noticeText: { flex: 1, fontFamily: 'Jakarta-Medium', fontSize: 14, lineHeight: 20 },
-  error: { fontFamily: 'Jakarta-Medium', fontSize: 14, lineHeight: 20, marginTop: 8 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 11, maxWidth: 220 },
-  chipText: { fontFamily: 'Jakarta-SemiBold', fontSize: 15, flexShrink: 1 },
-  chipRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingBottom: 14 },
-  planHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 16 },
-  headerTitle: { fontFamily: 'Jakarta-Bold', fontSize: 22 },
-  bigTitle: { fontFamily: 'Jakarta-Bold', fontSize: 30 },
-  sectionTitle: { fontFamily: 'Jakarta-Bold', fontSize: 22 },
-  routeBox: { flexDirection: 'row', marginHorizontal: 20, borderWidth: 2, borderRadius: 16, paddingVertical: 4, paddingRight: 12, marginBottom: 6 },
-  routeRail: { width: 40, alignItems: 'center', paddingVertical: 18 },
-  railDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 4 },
-  railLine: { width: 2, flex: 1, marginVertical: 3 },
-  railSquare: { width: 12, height: 12, borderRadius: 2 },
-  fieldRow: { flexDirection: 'row', alignItems: 'center', minHeight: 50, gap: 8 },
-  fieldInput: { flex: 1, fontFamily: 'Jakarta-Medium', fontSize: 17, paddingVertical: 10 },
-  divider: { height: StyleSheet.hairlineWidth },
-  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth },
-  placeIcon: { width: 44, alignItems: 'center', gap: 3 },
-  placeMeta: { fontFamily: 'Jakarta', fontSize: 11 },
-  placeTitle: { fontFamily: 'Jakarta-SemiBold', fontSize: 16 },
-  placeSub: { fontFamily: 'Jakarta', fontSize: 13, lineHeight: 19 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,.55)' },
-  modalSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 20, paddingTop: 10, gap: 12 },
-  grip: { alignSelf: 'center', width: 42, height: 4, borderRadius: 8, marginBottom: 6, opacity: .6 },
-  modalTitle: { fontFamily: 'Jakarta-Bold', fontSize: 21, textAlign: 'center', marginBottom: 6 },
-  radioRow: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 16, borderBottomWidth: StyleSheet.hairlineWidth },
-  input: { borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontFamily: 'Jakarta-Medium', fontSize: 16 },
-  dayChip: { borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10 },
+  panel: { paddingHorizontal: 20, paddingTop: 22, gap: 14 },
+  h1: { fontFamily: 'Jakarta-Bold', fontSize: 32, lineHeight: 38, letterSpacing: -0.9 },
+  h2: { fontFamily: 'Jakarta-Bold', fontSize: 18 },
+  h3: { fontFamily: 'Jakarta-Bold', fontSize: 20 },
+  h4: { fontFamily: 'Jakarta-SemiBold', fontSize: 15 },
+  lead: { fontFamily: 'Jakarta', fontSize: 15, marginTop: -4 },
+  small: { fontFamily: 'Jakarta', fontSize: 12.5, lineHeight: 18 },
+  section: { fontFamily: 'Jakarta-SemiBold', fontSize: 11, letterSpacing: 1, paddingTop: 14, paddingBottom: 4 },
+  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  field: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 14 },
+  fieldValue: { fontFamily: 'Jakarta-Medium', fontSize: 16, marginTop: 2 },
+  ringDot: { width: 12, height: 12, borderRadius: 6, borderWidth: 2.5 },
+  squareDot: { width: 11, height: 11, borderRadius: 2 },
+  divider: { height: StyleSheet.hairlineWidth, marginHorizontal: 18 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  chipText: { fontFamily: 'Jakarta-SemiBold', fontSize: 13.5 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, paddingVertical: 10, paddingHorizontal: 12 },
+  car: { width: 78, height: 52 },
+  price: { fontFamily: 'Jakarta-Bold', fontSize: 15 },
+  routeStrip: { borderRadius: 14, padding: 14, gap: 4 },
+  payRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12 },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 12, padding: 12 },
+  promo: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, padding: 16, marginTop: 8 },
+  rowIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 4, borderRadius: 12, borderBottomWidth: StyleSheet.hairlineWidth },
+  mapButton: { position: 'absolute', width: 42, height: 42, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center', elevation: 2 },
+  center: { flex: 1, backgroundColor: 'rgba(8,19,33,.45)', justifyContent: 'center', padding: 18 },
+  dialog: { borderRadius: 22, padding: 20, gap: 12 },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderRadius: 14, paddingHorizontal: 14 },
+  searchInput: { flex: 1, fontFamily: 'Jakarta-Medium', fontSize: 16, paddingVertical: 12 },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontFamily: 'Jakarta-Medium', fontSize: 15 },
   slotGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  slot: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, minWidth: 86, alignItems: 'center' },
-  cashIcon: { width: 40, height: 40, borderRadius: 8, backgroundColor: '#C5E1A5', alignItems: 'center', justifyContent: 'center' },
-  roundButton: { position: 'absolute', width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', elevation: 4,
-    shadowColor: '#000', shadowOpacity: .3, shadowRadius: 6 },
-  bottomCard: { position: 'absolute', left: 0, right: 0, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingTop: 10, gap: 14 },
-  addressBox: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 16 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  routePill: { position: 'absolute', left: 80, right: 24, borderRadius: 26, paddingHorizontal: 18, paddingVertical: 10, alignItems: 'center', elevation: 4 },
-  selectedCard: { borderWidth: 2, borderRadius: 16, padding: 16, gap: 4 },
-  paymentRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 4 },
-  calendarButton: { width: 58, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  category: { flexDirection: 'row', alignItems: 'center', gap: 14, borderWidth: 2, borderRadius: 18, padding: 12 },
-  categoryName: { fontFamily: 'Jakarta-Bold', fontSize: 19 },
-  price: { fontFamily: 'Jakarta-Bold', fontSize: 19 },
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
-  badgeText: { color: '#FFFFFF', fontFamily: 'Jakarta-SemiBold', fontSize: 13 },
-  homeTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  blueDot: { width: 14, height: 14, borderRadius: 7, backgroundColor: '#3B82F6', borderWidth: 2, borderColor: '#FFFFFF' },
-  searchPill: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 34, paddingLeft: 20, paddingRight: 8, minHeight: 68 },
-  searchText: { flex: 1, fontFamily: 'Jakarta-Bold', fontSize: 21 },
-  laterButton: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 26, paddingHorizontal: 14, paddingVertical: 12 },
-  recentCard: { borderWidth: 1, borderRadius: 20, overflow: 'hidden' },
-  recentRow: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14 },
-  recentIcon: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  tiles: { flexDirection: 'row', gap: 12 },
-  tile: { flex: 1, alignItems: 'center', gap: 8 },
-  tileCircle: { width: 86, height: 86, borderRadius: 43, alignItems: 'center', justifyContent: 'center' },
-  reservation: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 16, padding: 12 },
-  cancelChip: { borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
-  safety: { flexDirection: 'row', gap: 12, alignItems: 'center', borderRadius: 16, padding: 14 },
+  slot: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, minWidth: 84, alignItems: 'center' },
+  pinCard: { position: 'absolute', left: 14, right: 14, borderRadius: 20, borderWidth: 1, padding: 18, gap: 10 },
+  addressBox: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 14 },
 });

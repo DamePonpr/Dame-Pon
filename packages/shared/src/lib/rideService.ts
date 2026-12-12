@@ -79,6 +79,8 @@ export function isActiveTripStatus(
 export interface Trip {
   id: string;
   status: TripStatus;
+  /** Wayride dispatch: when the offer to this driver runs out (drivers only). */
+  offer_expires_at?: string | null;
   passenger_id: string;
   driver_id: string | null;
   pickup_address: string;
@@ -231,10 +233,10 @@ const DRIVER_COLUMNS = 'id,status,is_online,current_lat,current_lng,updated_at,m
 const VEHICLE_COLUMNS = 'id,driver_id,make,model,year,color,plate';
 const TRIP_COLUMNS = 'id,status,passenger_id,driver_id,pickup_address,pickup_lat,pickup_lng,dropoff_address,dropoff_lat,dropoff_lng,fare_estimate,fare_final,distance_km,requested_at,accepted_at,started_at,completed_at,municipio,allow_cross_municipio,municipio_origen,municipio_destino,arrived_at,wait_seconds,wait_fee_cents,cancellation_fee_cents,cancellation_fee_reason,pending_fees_cents,payment_method,cancelled_at,cancelled_by,cancel_reason,payment_status,rider_name,rider_phone,scheduled_ride_id';
 const PASSENGER_TRIP_COLUMNS = `${TRIP_COLUMNS},passenger_pin,requested_vehicle_type`;
-const OPEN_TRIP_COLUMNS = `${TRIP_COLUMNS},requested_vehicle_type`;
+const OPEN_TRIP_COLUMNS = `${TRIP_COLUMNS},requested_vehicle_type,offer_expires_at`;
 
 // Realtime delivers changes immediately; polling is only a safety net.
-const TRIP_RECONCILIATION_INTERVAL_MS = 10_000;
+const TRIP_RECONCILIATION_INTERVAL_MS = 4_000; // Wayride: snapshot every 4 s
 const actionFallbacks: Record<RideAction, string> = {
   'load-driver': 'No pudimos cargar tu información de conductor.',
   'save-driver': 'No pudimos preparar tu perfil de conductor.',
@@ -1192,6 +1194,12 @@ export async function acceptTrip(tripId: string, driverId: string): Promise<Serv
     .maybeSingle();
 
   if (result.error) {
+    if ((result.error.message ?? '').includes('offer_expired')) {
+      return { data: null, error: 'Se acabó el tiempo para aceptar esta oferta. Te llegará la próxima.' };
+    }
+    if ((result.error.message ?? '').includes('offer_unavailable')) {
+      return { data: null, error: 'Esta oferta ya no está disponible.' };
+    }
     if ((result.error.message ?? '').includes('request_expired')) {
       return { data: null, error: 'Esta solicitud ya venció: nadie la aceptó a tiempo. El pasajero puede pedir otra vez.' };
     }
@@ -1210,6 +1218,39 @@ export async function acceptTrip(tripId: string, driverId: string): Promise<Serv
     return { data: null, error: 'Supabase devolvió una asignación de viaje inválida.' };
   }
   return { data: trip, error: null };
+}
+
+/** Wayride dispatch: pass the offer to the next nearest driver. */
+export async function declineTripOffer(tripId: string): Promise<ServiceResult<true>> {
+  const result = await supabase.rpc('decline_trip_offer', { p_trip_id: tripId });
+  if (result.error) {
+    if ((result.error.message ?? '').includes('offer_unavailable')) return { data: true, error: null };
+    return serviceError('accept-trip', result.error);
+  }
+  return { data: true, error: null };
+}
+
+export interface DriverZoneSettings {
+  mode: 'municipio' | 'limitrofes' | 'isla';
+  km: number;
+  anchor: { latitude: number; longitude: number; label: string } | null;
+  outOfZoneAlerts: boolean;
+  returning: boolean;
+}
+
+/** Saves the driver's zone so dispatch only offers trips that match it. */
+export async function saveDriverZone(zone: DriverZoneSettings): Promise<ServiceResult<true>> {
+  const result = await supabase.rpc('set_driver_zone', {
+    p_mode: zone.mode,
+    p_km: zone.km,
+    p_lat: zone.anchor?.latitude ?? null,
+    p_lng: zone.anchor?.longitude ?? null,
+    p_label: zone.anchor?.label ?? null,
+    p_alerts: zone.outOfZoneAlerts,
+    p_returning: zone.returning,
+  });
+  if (result.error) return { data: null, error: 'No pudimos guardar tu zona. Intenta otra vez.' };
+  return { data: true, error: null };
 }
 
 export async function updateTripStatus(
