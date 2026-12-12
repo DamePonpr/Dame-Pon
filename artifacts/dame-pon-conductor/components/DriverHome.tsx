@@ -34,6 +34,7 @@ const kmBetween = (a: { latitude: number; longitude: number }, b: { latitude: nu
 import { getTripParty, type TripParty } from '@workspace/dame-pon-shared/lib/rideService';
 import { NavigationButtons } from './NavigationButtons';
 import { NoShowButton } from './NoShowButton';
+import { DriverUberHome } from './DriverUberHome';
 
 const coverageOptions: Array<{
   mode: DriverServiceCoverageMode;
@@ -92,6 +93,76 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
 
   if (home.completion) {
     return <TripCompletionScreen trip={home.completion} isDriver onContinue={home.clearCompletion} />;
+  }
+
+  const modals = (<>
+      <Modal visible={pinPromptVisible} transparent animationType="fade" onRequestClose={() => setPinPromptVisible(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.pinModal, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.cardTitle, { color: colors.foreground }]}>Confirma el PIN del pasajero</Text>
+            <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>Pídele el PIN de cuatro dígitos antes de iniciar el viaje.</Text>
+            <TextInput
+              value={passengerPin}
+              onChangeText={(value) => setPassengerPin(value.replace(/\D/g, '').slice(0, 4))}
+              keyboardType="number-pad"
+              maxLength={4}
+              placeholder="0000"
+              placeholderTextColor={colors.mutedForeground}
+              style={[styles.pinInput, { color: colors.foreground, borderColor: colors.border }]}
+            />
+            <View style={styles.modalActions}>
+              <AppButton label="Volver" variant="secondary" onPress={() => setPinPromptVisible(false)} style={styles.tripAction} />
+              <AppButton
+                label="Iniciar viaje"
+                onPress={() => {
+                  void home.updateStatus('in_progress', passengerPin).then((success) => {
+                    if (success) {
+                      setPassengerPin('');
+                      setPinPromptVisible(false);
+                    }
+                  });
+                }}
+                loading={home.actionLoading}
+                style={styles.tripAction}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+      <Modal visible={!!home.pendingAcceptance} transparent animationType="fade" onRequestClose={home.dismissAcceptance}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.pinModal, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.foreground }]}>Al finalizar este viaje</Text>
+            <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>Elige dónde quieres seguir disponible. Después confirma la aceptación.</Text>
+            {(['return', 'stay'] as const).map(value => {
+              const selected = home.pendingAcceptance?.afterTrip === value;
+              const town = value === 'return' ? home.workContext?.initialMunicipality ?? home.pendingAcceptance?.trip.municipio_origen : home.pendingAcceptance?.trip.municipio_destino;
+              const label = value === 'return' ? `Regresar a ${town ?? 'municipio inicial de la jornada'}` : `Quedarme en ${town ?? 'municipio de destino'}`;
+              return <Pressable key={value} testID={`driver-after-trip-${value}`} accessibilityRole="radio" aria-checked={selected}
+                accessibilityState={{checked: selected, disabled: home.actionLoading}} disabled={home.actionLoading}
+                onPress={() => home.chooseAfterTrip(value)} style={[styles.preferenceOption, {borderColor: selected ? colors.primary : colors.border}]}>
+                <Feather name={selected ? 'check-circle' : 'circle'} size={20} color={colors.primary}/>
+                <Text style={[styles.preferenceLabel, {color: colors.foreground}]}>{label}</Text>
+              </Pressable>;
+            })}
+            {!home.workContext?.initialMunicipality ? <Text style={[styles.cardCaption, {color: colors.mutedForeground}]}>El municipio inicial se fija al iniciar el primer viaje de la jornada, según la fecha de Puerto Rico.</Text> : null}
+            {home.error ? <Text accessibilityLiveRegion="polite" style={[styles.error, {color: colors.destructive}]}>{home.error}</Text> : null}
+            <AppButton testID="driver-confirm-acceptance" label="Confirmar y aceptar viaje" disabled={!home.pendingAcceptance?.afterTrip}
+              loading={home.actionLoading} onPress={() => void home.confirmAcceptance()}/>
+            <AppButton label="Volver" variant="secondary" disabled={home.actionLoading} onPress={home.dismissAcceptance}/>
+          </View>
+        </View>
+      </Modal>
+  </>);
+
+  // Approved driver with a vehicle: the Uber Driver–style screen.
+  if (documents.isFullyApproved && home.setup?.vehicle && !home.decision) {
+    return <>
+      <DriverUberHome home={home} party={party} visibleTrips={visibleTrips} radius={radius} onRadius={chooseRadius}
+        onStartTrip={() => setPinPromptVisible(true)} onSignOut={onSignOut}
+        firstName={profile.full_name?.split(' ')[0] ?? 'Conductor'} setupWarnings={null} />
+      {modals}
+    </>;
   }
 
   return (
@@ -222,63 +293,7 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
         )}
         {home.decision ? <MunicipalityDecisionCard home={home} colors={colors} /> : null}
       </View>
-      <Modal visible={pinPromptVisible} transparent animationType="fade" onRequestClose={() => setPinPromptVisible(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.pinModal, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.cardTitle, { color: colors.foreground }]}>Confirma el PIN del pasajero</Text>
-            <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>Pídele el PIN de cuatro dígitos antes de iniciar el viaje.</Text>
-            <TextInput
-              value={passengerPin}
-              onChangeText={(value) => setPassengerPin(value.replace(/\D/g, '').slice(0, 4))}
-              keyboardType="number-pad"
-              maxLength={4}
-              placeholder="0000"
-              placeholderTextColor={colors.mutedForeground}
-              style={[styles.pinInput, { color: colors.foreground, borderColor: colors.border }]}
-            />
-            <View style={styles.modalActions}>
-              <AppButton label="Volver" variant="secondary" onPress={() => setPinPromptVisible(false)} style={styles.tripAction} />
-              <AppButton
-                label="Iniciar viaje"
-                onPress={() => {
-                  void home.updateStatus('in_progress', passengerPin).then((success) => {
-                    if (success) {
-                      setPassengerPin('');
-                      setPinPromptVisible(false);
-                    }
-                  });
-                }}
-                loading={home.actionLoading}
-                style={styles.tripAction}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
-      <Modal visible={!!home.pendingAcceptance} transparent animationType="fade" onRequestClose={home.dismissAcceptance}>
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.pinModal, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.foreground }]}>Al finalizar este viaje</Text>
-            <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>Elige dónde quieres seguir disponible. Después confirma la aceptación.</Text>
-            {(['return', 'stay'] as const).map(value => {
-              const selected = home.pendingAcceptance?.afterTrip === value;
-              const town = value === 'return' ? home.workContext?.initialMunicipality ?? home.pendingAcceptance?.trip.municipio_origen : home.pendingAcceptance?.trip.municipio_destino;
-              const label = value === 'return' ? `Regresar a ${town ?? 'municipio inicial de la jornada'}` : `Quedarme en ${town ?? 'municipio de destino'}`;
-              return <Pressable key={value} testID={`driver-after-trip-${value}`} accessibilityRole="radio" aria-checked={selected}
-                accessibilityState={{checked: selected, disabled: home.actionLoading}} disabled={home.actionLoading}
-                onPress={() => home.chooseAfterTrip(value)} style={[styles.preferenceOption, {borderColor: selected ? colors.primary : colors.border}]}>
-                <Feather name={selected ? 'check-circle' : 'circle'} size={20} color={colors.primary}/>
-                <Text style={[styles.preferenceLabel, {color: colors.foreground}]}>{label}</Text>
-              </Pressable>;
-            })}
-            {!home.workContext?.initialMunicipality ? <Text style={[styles.cardCaption, {color: colors.mutedForeground}]}>El municipio inicial se fija al iniciar el primer viaje de la jornada, según la fecha de Puerto Rico.</Text> : null}
-            {home.error ? <Text accessibilityLiveRegion="polite" style={[styles.error, {color: colors.destructive}]}>{home.error}</Text> : null}
-            <AppButton testID="driver-confirm-acceptance" label="Confirmar y aceptar viaje" disabled={!home.pendingAcceptance?.afterTrip}
-              loading={home.actionLoading} onPress={() => void home.confirmAcceptance()}/>
-            <AppButton label="Volver" variant="secondary" disabled={home.actionLoading} onPress={home.dismissAcceptance}/>
-          </View>
-        </View>
-      </Modal>
+      {modals}
     </RideLayout>
   );
 }

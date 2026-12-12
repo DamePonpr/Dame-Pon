@@ -20,7 +20,7 @@ import { TRIP_CHAT_MAX_LENGTH, type TripMessage } from '../lib/tripChat';
 
 const QUICK_REPLIES: Record<UserRole, string[]> = {
   pasajero: ['Ya voy saliendo', 'Estoy en el punto de recogida', '¿Dónde estás?'],
-  conductor: ['Voy en camino', 'Ya llegué', 'Llego en 5 minutos'],
+  conductor: ['Llegué', '¡Entendido!', 'Estoy en camino', 'Estoy atrapado en el tránsito'],
 };
 
 const STATUS_LABEL: Record<string, string> = {

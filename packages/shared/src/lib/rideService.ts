@@ -1047,6 +1047,16 @@ export async function deleteSavedPlace(id: string): Promise<{ error: string | nu
   return { error: result.error ? 'No pudimos borrar esta ubicación.' : null };
 }
 
+export interface DriverEarnings { todayCents: number; todayTrips: number; weekCents: number; weekTrips: number }
+/** "$X hoy" and this week's total for the signed-in driver (their share). */
+export async function getDriverEarnings(): Promise<DriverEarnings | null> {
+  const result = await supabase.rpc('driver_earnings_summary');
+  if (result.error || !result.data) return null;
+  const raw = result.data as Record<string, unknown>;
+  const n = (v: unknown) => Number.isFinite(Number(v)) ? Number(v) : 0;
+  return { todayCents: n(raw.today_cents), todayTrips: n(raw.today_trips), weekCents: n(raw.week_cents), weekTrips: n(raw.week_trips) };
+}
+
 /** Did this passenger request end because no driver took it in time? */
 export async function wasRequestExpired(tripId: string): Promise<boolean> {
   const result = await supabase.from('passenger_trips').select('status,cancelled_by,cancel_reason').eq('id', tripId).maybeSingle();

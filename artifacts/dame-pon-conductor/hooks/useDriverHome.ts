@@ -277,7 +277,7 @@ export function useDriverHome(userId: string | undefined, onSessionExpired: () =
     return success === true;
   }, [applyActiveTrip, handleError, mutate, userId]);
 
-  const cancel = useCallback(async (reason?: 'no_show') => {
+  const cancel = useCallback(async (reason?: string) => {
     const trip = activeTripRef.current;
     if (!userId || !trip) return;
     await mutate(async current => {
