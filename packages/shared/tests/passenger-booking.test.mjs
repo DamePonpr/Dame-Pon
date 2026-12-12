@@ -197,22 +197,25 @@ test('el registro del conductor y su cobertura se conservan en su app separada',
     'artifacts/dame-pon-conductor/components/DriverHome.tsx'), 'utf8');
   assert.match(driverRegistration, /Municipio base \(obligatorio\)/);
   assert.match(driverRegistration, /role = "conductor"/);
-  assert.match(driverHome, /Dónde recibir viajes/);
-  assert.match(driverHome, /RADIUS_KEY/);
+  assert.match(driverHome, /ZONE_KEY/);
+  assert.match(driverHome, /classifyTrips\(home\.trips, zone/);
 });
 
-test('las tres coberturas (por distancia) están solo en conductor y filtran las solicitudes', () => {
+test('zona del conductor: municipal, limítrofes o isla, avisos fuera de zona y pregunta al terminar fuera', () => {
   const passenger = [
     'artifacts/dame-pon-pasajero/components/PassengerBookingScreen.tsx',
     'artifacts/dame-pon-pasajero/components/PassengerBookingExperience.tsx',
     'artifacts/dame-pon-pasajero/components/PassengerHome.tsx',
   ].map(passengerApp).join('\n');
-  const driver = passengerApp('artifacts/dame-pon-conductor/components/DriverHome.tsx');
-  assert.doesNotMatch(passenger, /Cerca de mí|Mi zona|Dónde recibir viajes/);
-  assert.match(driver, /Cerca de mí/);
-  assert.match(driver, /Mi zona/);
+  const driver = ['artifacts/dame-pon-conductor/components/DriverHome.tsx', 'artifacts/dame-pon-conductor/components/DriverUberHome.tsx']
+    .map(passengerApp).join('\n');
+  assert.doesNotMatch(passenger, /Zona municipal|pueblos limítrofes|Dónde recibir viajes/);
+  assert.match(driver, /Dónde recibir viajes/);
+  assert.match(driver, /Zona municipal/);
+  assert.match(driver, /Municipio y pueblos limítrofes/);
   assert.match(driver, /Toda la isla/);
-  assert.match(driver, /RADIUS_KM\[radius\]/);
+  assert.match(driver, /Avisarme de viajes fuera de mi zona/);
+  assert.match(driver, /Terminaste fuera de tu zona/);
   assert.doesNotMatch(driver, /<DriverWorkCoverageCard|Ámbito de servicio/);
 });
 

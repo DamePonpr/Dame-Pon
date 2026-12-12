@@ -15,8 +15,8 @@ import { getDriverEarnings, type DriverEarnings, type Trip, type TripParty } fro
 import type { useDriverHome } from '@/hooks/useDriverHome';
 import { navigationUrls } from '../lib/navigationLinks';
 import { NoShowButton } from './NoShowButton';
+import { isInsideZone, KM_CHOICES, type ClassifiedTrip, type DriverZone, type ZoneMode } from '../lib/driverZone';
 
-export type PickupRadius = 'near' | 'zone' | 'island';
 type Home = ReturnType<typeof useDriverHome>;
 type Sheet = null | 'preferences' | 'agenda' | 'rider' | 'safety' | 'requests';
 
@@ -33,9 +33,11 @@ const PROBLEMS: Array<[string, string]> = [
 const firstLine = (address?: string | null) => (address ?? '').split(',')[0]?.trim() || address || '';
 const kmLabel = (km: number) => km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`;
 
-export function DriverUberHome({ home, party, visibleTrips, radius, onRadius, onStartTrip, onSignOut, firstName, setupWarnings }: {
-  home: Home; party: TripParty | null; visibleTrips: Array<{ trip: Trip; km: number | null }>;
-  radius: PickupRadius; onRadius: (value: PickupRadius) => void; onStartTrip: () => void; onSignOut: () => void;
+export function DriverUberHome({ home, party, visibleTrips, zone, onZone, onAnchorHere, zoneDecision, onZoneDecision, onStartTrip, onSignOut, firstName, setupWarnings }: {
+  home: Home; party: TripParty | null; visibleTrips: ClassifiedTrip<Trip>[];
+  zone: DriverZone; onZone: (next: DriverZone) => void; onAnchorHere: () => void;
+  zoneDecision: boolean; onZoneDecision: (choice: 'return' | 'stay') => void;
+  onStartTrip: () => void; onSignOut: () => void;
   firstName: string; setupWarnings: React.ReactNode;
 }) {
   const colors = useColors();
@@ -128,6 +130,11 @@ export function DriverUberHome({ home, party, visibleTrips, radius, onRadius, on
         <Pressable testID="driver-request-dismiss" accessibilityLabel="Rechazar" onPress={() => setDismissed(value => ({ ...value, [o.id]: Date.now() }))}
           style={[styles.closeRound, { backgroundColor: colors.secondary }]}><Feather name="x" size={22} color={colors.foreground} /></Pressable>
       </View>
+      {offer.tag === 'outside' ? <View testID="driver-offer-outside" style={[styles.zoneBadge, { backgroundColor: '#F97316' }]}>
+        <Feather name="alert-triangle" size={14} color="#FFFFFF" />
+        <Text style={styles.zoneBadgeText}>Fuera de tu zona{offer.outsideKm != null ? ` · ${offer.outsideKm.toFixed(0)} km más allá de ${zone.anchor?.label ?? 'tu zona'}` : ''}</Text></View> : null}
+      {offer.tag === 'homeward' ? <View testID="driver-offer-homeward" style={[styles.zoneBadge, { backgroundColor: '#16A34A' }]}>
+        <Feather name="home" size={14} color="#FFFFFF" /><Text style={styles.zoneBadgeText}>Te acerca a {zone.anchor?.label ?? 'tu zona'}</Text></View> : null}
       <TripFareEstimate trip={o} scope={home.setup?.driver?.id ?? 'driver'} audience="driver" compact />
       <Text style={[styles.cash, { color: colors.mutedForeground }]}>Pago en efectivo{o.rider_name ? ` · Recoges a ${o.rider_name}` : ''}</Text>
       <View style={styles.stops}>
@@ -229,10 +236,31 @@ export function DriverUberHome({ home, party, visibleTrips, radius, onRadius, on
   const sheets = <>
     {sheet === 'preferences' ? sheetBody('Preferencias de viaje', <>
       <Text style={[styles.section, { color: colors.foreground }]}>Dónde recibir viajes</Text>
-      {option('driver-radius-near', 'Cerca de mí', 'Recogidas hasta 10 km de donde estás', radius === 'near', () => onRadius('near'))}
-      {option('driver-radius-zone', 'Mi zona', 'Hasta 25 km: tu pueblo y los de alrededor', radius === 'zone', () => onRadius('zone'))}
-      {option('driver-radius-island', 'Toda la isla', 'Cualquier recogida en Puerto Rico', radius === 'island', () => onRadius('island'))}
-      <Text style={[styles.small, { color: colors.mutedForeground, marginTop: 10 }]}>Se mide desde tu ubicación actual. Sin viaje activo, si sales de la app más de 10 segundos quedas desconectado. Durante un viaje el GPS sigue activo aunque navegues con Waze o Google Maps.</Text>
+      <Text style={[styles.small, { color: colors.mutedForeground }]}>Tu zona: {zone.anchor?.label ?? 'se fija cuando te conectes'}</Text>
+      {([['municipio', 'Zona municipal', 'Tu municipio'], ['limitrofes', 'Municipio y pueblos limítrofes', 'Tu pueblo y los de alrededor'], ['isla', 'Toda la isla', 'Cualquier recogida en Puerto Rico']] as const).map(([mode, title, subtitle]) => {
+        const selected = zone.mode === mode;
+        return <View key={mode}>
+          {option(`driver-zone-${mode}`, mode === 'isla' ? title : `${title} (${zone.km[mode as Exclude<ZoneMode, 'isla'>]} km)`, subtitle, selected, () => onZone({ ...zone, mode }))}
+          {selected && mode !== 'isla' ? <View style={styles.kmRow}>{KM_CHOICES[mode].map(km => {
+            const on = zone.km[mode] === km;
+            return <Pressable key={km} testID={`driver-zone-km-${mode}-${km}`} onPress={() => onZone({ ...zone, km: { ...zone.km, [mode]: km } })}
+              style={[styles.kmChip, { backgroundColor: on ? colors.foreground : colors.secondary }]}>
+              <Text style={[styles.rowTitle, { color: on ? colors.background : colors.foreground, fontSize: 14 }]}>{km} km</Text></Pressable>;
+          })}</View> : null}
+        </View>;
+      })}
+      {zone.mode !== 'isla' ? <>
+        <Pressable testID="driver-zone-anchor-here" onPress={onAnchorHere} disabled={!home.driverLocation} style={[styles.row, { borderBottomColor: colors.border, opacity: home.driverLocation ? 1 : .5 }]}>
+          <Feather name="crosshair" size={22} color={colors.foreground} />
+          <View style={{ flex: 1 }}><Text style={[styles.rowTitle, { color: colors.foreground }]}>Mover mi zona a donde estoy ahora</Text>
+            <Text style={[styles.small, { color: colors.mutedForeground }]}>{home.driverLocation ? 'Usa tu ubicación actual como centro de la zona' : 'Conéctate para usar tu ubicación'}</Text></View></Pressable>
+        <Pressable testID="driver-zone-alerts" accessibilityRole="switch" accessibilityState={{ checked: zone.outOfZoneAlerts }}
+          onPress={() => onZone({ ...zone, outOfZoneAlerts: !zone.outOfZoneAlerts })} style={[styles.row, { borderBottomColor: colors.border }]}>
+          <Feather name={zone.outOfZoneAlerts ? 'toggle-right' : 'toggle-left'} size={30} color={zone.outOfZoneAlerts ? '#F97316' : colors.mutedForeground} />
+          <View style={{ flex: 1 }}><Text style={[styles.rowTitle, { color: colors.foreground }]}>Avisarme de viajes fuera de mi zona</Text>
+            <Text style={[styles.small, { color: colors.mutedForeground }]}>Salen marcados en naranja después de los de tu zona. Si te gusta lo que paga, lo aceptas.</Text></View></Pressable>
+      </> : null}
+      <Text style={[styles.small, { color: colors.mutedForeground, marginTop: 10 }]}>Si terminas un viaje fuera de tu zona, te preguntamos si quieres regresar o quedarte a trabajar allí. Sin viaje activo, si sales de la app más de 10 segundos quedas desconectado.</Text>
       <AppButton label="Cerrar sesión" variant="secondary" onPress={() => { setSheet(null); onSignOut(); }} style={{ marginTop: 14 }} />
     </>) : null}
     {sheet === 'agenda' ? sheetBody('Agenda de viajes', <>
@@ -306,8 +334,25 @@ export function DriverUberHome({ home, party, visibleTrips, radius, onRadius, on
         : <Pressable testID="driver-go-offline" accessibilityRole="button" onPress={() => void home.toggleOnline(false)} style={[styles.stopPill, { backgroundColor: colors.background }]}>
           <MaterialCommunityIcons name="hand-back-right" size={20} color="#DC2626" /><Text style={[styles.rowTitle, { color: colors.foreground }]}>Desconectarse</Text></Pressable>}
     </View> : null}
+    {!trip && zone.returning && home.driverLocation && !isInsideZone(zone, home.driverLocation) ? <Pressable testID="driver-returning"
+      onPress={() => onZone({ ...zone, returning: false })} style={[styles.returning, { top: insets.top + 72 }]}>
+      <Feather name="home" size={16} color="#FFFFFF" />
+      <Text style={styles.zoneBadgeText}>Regresando a {zone.anchor?.label ?? 'tu zona'} · ves viajes que te acercan · Ver todo</Text></Pressable> : null}
     <View style={[styles.panelWrap, { bottom: bottomInset }]}>{panel}</View>
     {sheets}
+    <Modal transparent animationType="fade" visible={zoneDecision && !trip} onRequestClose={() => onZoneDecision('return')}>
+      <View style={styles.centerBackdrop}>
+        <View testID="driver-zone-decision" style={[styles.decision, { backgroundColor: colors.background }]}>
+          <Feather name="map-pin" size={30} color="#F97316" style={{ alignSelf: 'center' }} />
+          <Text accessibilityRole="header" style={[styles.modalTitle, { color: colors.foreground }]}>Terminaste fuera de tu zona</Text>
+          <Text style={[styles.small, { color: colors.mutedForeground, textAlign: 'center' }]}>¿Dónde quieres trabajar ahora?</Text>
+          <AppButton testID="driver-zone-return" label={`Regresar a mi zona (${zone.anchor?.label ?? 'mi zona'})`} onPress={() => onZoneDecision('return')} />
+          <Text style={[styles.small, { color: colors.mutedForeground, textAlign: 'center' }]}>Te mostramos viajes que te llevan de vuelta y los de tu zona.</Text>
+          <AppButton testID="driver-zone-stay" label="Quedarme a trabajar aquí" variant="secondary" onPress={() => onZoneDecision('stay')} />
+          <Text style={[styles.small, { color: colors.mutedForeground, textAlign: 'center' }]}>Tu zona se mueve a donde estás ahora.</Text>
+        </View>
+      </View>
+    </Modal>
   </View>;
 }
 
@@ -365,5 +410,12 @@ const styles = StyleSheet.create({
   goWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 10 },
   go: { width: 108, height: 108, borderRadius: 54, backgroundColor: '#2563EB', alignItems: 'center', justifyContent: 'center', borderWidth: 6, borderColor: 'rgba(255,255,255,.85)', elevation: 8 },
   goText: { color: '#FFFFFF', fontFamily: 'Jakarta-Bold', fontSize: 17 },
+  zoneBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
+  zoneBadgeText: { color: '#FFFFFF', fontFamily: 'Jakarta-SemiBold', fontSize: 13, flexShrink: 1 },
+  kmRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 36, paddingVertical: 8 },
+  kmChip: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8 },
+  returning: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#16A34A', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, elevation: 6 },
+  centerBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,.6)', justifyContent: 'center', padding: 24 },
+  decision: { borderRadius: 22, padding: 22, gap: 10 },
   stopPill: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 26, paddingHorizontal: 18, paddingVertical: 12, elevation: 6 },
 });

@@ -2,7 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import { Linking, Modal, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AppButton } from '@workspace/dame-pon-shared/components/AppButton';
 import { LiveRideMap } from '@workspace/dame-pon-shared/components/LiveRideMap';
 import { RideLayout } from '@workspace/dame-pon-shared/components/RideLayout';
@@ -23,18 +23,13 @@ import { FareEstimateCard, TripFareEstimate } from '@workspace/dame-pon-shared/c
 import { WaitTimer } from '@workspace/dame-pon-shared/components/WaitTimer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-type PickupRadius = 'near' | 'zone' | 'island';
-const RADIUS_KEY = 'pahora.driver.pickupRadius';
-const RADIUS_KM: Record<PickupRadius, number> = { near: 10, zone: 25, island: Infinity };
-const kmBetween = (a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) => {
-  const r = (d: number) => d * Math.PI / 180;
-  const h = Math.sin(r(b.latitude - a.latitude) / 2) ** 2 + Math.cos(r(a.latitude)) * Math.cos(r(b.latitude)) * Math.sin(r(b.longitude - a.longitude) / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.sqrt(h));
-};
+
 import { getTripParty, type TripParty } from '@workspace/dame-pon-shared/lib/rideService';
 import { NavigationButtons } from './NavigationButtons';
 import { NoShowButton } from './NoShowButton';
 import { DriverUberHome } from './DriverUberHome';
+import { classifyTrips, DEFAULT_ZONE, isInsideZone, needsZoneDecision, parseZone, ZONE_KEY, type DriverZone } from '../lib/driverZone';
+import { reverseGeocode } from '@workspace/dame-pon-shared/lib/addressSearch';
 
 const coverageOptions: Array<{
   mode: DriverServiceCoverageMode;
@@ -83,13 +78,39 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
   const [pinPromptVisible, setPinPromptVisible] = useState(false);
   useEffect(() => { setPassengerPin(''); setPinPromptVisible(false); }, [userId]);
   const activeMunicipality = home.setup?.driver?.municipio_activo ?? home.setup?.driver?.municipio_base;
-  const [radius, setRadius] = useState<PickupRadius>('island');
-  useEffect(() => { void AsyncStorage.getItem(RADIUS_KEY).then(value => { if (value === 'near' || value === 'zone' || value === 'island') setRadius(value); }); }, []);
-  const chooseRadius = (value: PickupRadius) => { setRadius(value); void AsyncStorage.setItem(RADIUS_KEY, value); };
-  const visibleTrips = home.trips.map(trip => ({ trip, km: home.driverLocation && trip.pickup_lat != null && trip.pickup_lng != null
-      ? kmBetween(home.driverLocation, { latitude: Number(trip.pickup_lat), longitude: Number(trip.pickup_lng) }) : null }))
-    .filter(item => radius === 'island' || item.km == null || item.km <= RADIUS_KM[radius])
-    .sort((a, b) => (a.km ?? 1e9) - (b.km ?? 1e9));
+  const [zone, setZone] = useState<DriverZone>(DEFAULT_ZONE);
+  const [zoneDecision, setZoneDecision] = useState(false);
+  useEffect(() => { void AsyncStorage.getItem(ZONE_KEY).then(raw => setZone(parseZone(raw))); }, [userId]);
+  const saveZone = useCallback((next: DriverZone) => { setZone(next); void AsyncStorage.setItem(ZONE_KEY, JSON.stringify(next)); }, []);
+  const anchorHere = useCallback(async (base: DriverZone, extra: Partial<DriverZone> = {}) => {
+    const here = home.driverLocation;
+    if (!here) return;
+    let label = 'Mi zona';
+    try {
+      const found = await reverseGeocode({ latitude: here.latitude, longitude: here.longitude });
+      const parts = found.address.split(',').map(part => part.trim()).filter(Boolean);
+      label = (parts.length >= 2 ? parts[parts.length - 2] : parts[0]) || label;
+    } catch { /* keep the generic label */ }
+    saveZone({ ...base, ...extra, anchor: { latitude: here.latitude, longitude: here.longitude, label } });
+  }, [home.driverLocation, saveZone]);
+  // The zone starts where the driver first connects.
+  useEffect(() => { if (!zone.anchor && home.isOnline && home.driverLocation) void anchorHere(zone); }, [anchorHere, home.driverLocation, home.isOnline, zone]);
+  // Back inside the zone: "regresando" ends by itself.
+  useEffect(() => {
+    if (zone.returning && home.driverLocation && isInsideZone(zone, home.driverLocation)) saveZone({ ...zone, returning: false });
+  }, [home.driverLocation, saveZone, zone]);
+  // Finished outside the zone: ask where to keep working.
+  const completedId = home.completion?.id;
+  useEffect(() => {
+    const done = home.completion;
+    if (done && needsZoneDecision(zone, { latitude: Number(done.dropoff_lat), longitude: Number(done.dropoff_lng) })) setZoneDecision(true);
+  }, [completedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const decideZone = (choice: 'return' | 'stay') => {
+    setZoneDecision(false);
+    if (choice === 'return') saveZone({ ...zone, returning: true });
+    else void anchorHere(zone, { returning: false });
+  };
+  const visibleTrips = classifyTrips(home.trips, zone, home.driverLocation);
 
   if (home.completion) {
     return <TripCompletionScreen trip={home.completion} isDriver onContinue={home.clearCompletion} />;
@@ -158,7 +179,8 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
   // Approved driver with a vehicle: the Uber Driver–style screen.
   if (documents.isFullyApproved && home.setup?.vehicle && !home.decision) {
     return <>
-      <DriverUberHome home={home} party={party} visibleTrips={visibleTrips} radius={radius} onRadius={chooseRadius}
+      <DriverUberHome home={home} party={party} visibleTrips={visibleTrips} zone={zone} onZone={saveZone}
+        onAnchorHere={() => void anchorHere(zone, { returning: false })} zoneDecision={zoneDecision} onZoneDecision={decideZone}
         onStartTrip={() => setPinPromptVisible(true)} onSignOut={onSignOut}
         firstName={profile.full_name?.split(' ')[0] ?? 'Conductor'} setupWarnings={null} />
       {modals}
@@ -214,7 +236,6 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
         ) : null}
         {home.error ? <Text style={[styles.error, { color: colors.destructive }]}>{home.error}</Text> : null}
 
-        <PickupRadiusCard radius={radius} onChange={chooseRadius} hasLocation={!!home.driverLocation} colors={colors} />
 
         {!home.setup?.vehicle ? <VehicleForm home={home} colors={colors} /> : null}
         {home.activeTrip ? (
@@ -296,33 +317,6 @@ export function DriverHome({ profile, userId, onSignOut, onSessionExpired }: {
       {modals}
     </RideLayout>
   );
-}
-
-/** "Dónde recibir viajes": how far from the driver's GPS a pickup may be. */
-function PickupRadiusCard({ radius, onChange, hasLocation, colors }: {
-  radius: PickupRadius; onChange: (value: PickupRadius) => void; hasLocation: boolean; colors: ReturnType<typeof useColors>;
-}) {
-  const options: Array<{ id: PickupRadius; title: string; description: string }> = [
-    { id: 'near', title: 'Cerca de mí', description: 'Recogidas hasta 10 km de donde estás.' },
-    { id: 'zone', title: 'Mi zona', description: 'Recogidas hasta 25 km: tu pueblo y los de alrededor.' },
-    { id: 'island', title: 'Toda la isla', description: 'Cualquier recogida en Puerto Rico.' },
-  ];
-  return <View testID="driver-pickup-radius" style={[styles.vehicleCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-    <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.foreground }]}>Dónde recibir viajes</Text>
-    <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>
-      {hasLocation ? 'Se mide desde tu ubicación actual y se actualiza mientras te mueves. Las más cercanas salen primero.'
-        : 'Activa Disponible para medir la distancia desde donde estás. Mientras tanto ves todas las solicitudes.'}</Text>
-    {options.map(option => {
-      const selected = radius === option.id;
-      return <Pressable key={option.id} testID={`driver-radius-${option.id}`} accessibilityRole="radio" aria-checked={selected}
-        accessibilityState={{ checked: selected }} onPress={() => onChange(option.id)}
-        style={[styles.preferenceOption, { borderColor: selected ? colors.primary : colors.border }]}>
-        <Feather name={selected ? 'check-circle' : 'circle'} size={20} color={colors.primary} />
-        <View style={{ flex: 1 }}><Text style={[styles.preferenceLabel, { color: colors.foreground }]}>{option.title}</Text>
-          <Text style={[styles.cardCaption, { color: colors.mutedForeground }]}>{option.description}</Text></View>
-      </Pressable>;
-    })}
-  </View>;
 }
 
 export function DriverWorkCoverageCard({home, colors}: {home: ReturnType<typeof useDriverHome>; colors: ReturnType<typeof useColors>}) {
